@@ -1,0 +1,525 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>坦克动荡</title>
+<style>
+:root{--bg:#f3f3f1;--fg:#161616;--cd:#fff;--bd:#c9c9c4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181818;--fg:#eee;--cd:#242424;--bd:#444}}
+:root[data-theme=dark]{--bg:#181818;--fg:#eee;--cd:#242424;--bd:#444}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+#ui{max-width:600px;margin:0 auto;padding:16px}
+h1,h2,h3{margin:.4em 0}h1{font-size:32px;letter-spacing:3px}
+button,select,input[type=text]{font:inherit;color:var(--fg);background:var(--cd);border:1.5px solid var(--fg);border-radius:6px;padding:7px 12px;margin:3px}
+button{cursor:pointer}button:hover:not(:disabled){background:var(--fg);color:var(--bg)}button:disabled{opacity:.4;cursor:default}
+.big{display:block;width:100%;margin:8px 0;padding:14px;font-size:18px;text-align:left}
+.card{background:var(--cd);border:1px solid var(--bd);border-radius:10px;padding:12px;margin:10px 0}
+label{display:block;margin:6px 0}input[type=range]{width:100%}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.story{line-height:1.75;white-space:pre-line;background:var(--bg);padding:10px 12px;border-radius:8px;border:1px solid var(--bd);margin:8px 0}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:none;background:#fff;cursor:crosshair}
+#overlay{display:none;position:fixed;z-index:5;inset:0;background:#0008;align-items:center;justify-content:center;padding:18px}
+#overlay .panel{width:min(480px,100%);max-height:88vh;overflow:auto;background:var(--cd);color:var(--fg);border:1px solid var(--bd);border-radius:14px;padding:20px;box-shadow:0 12px 40px #0005}
+#overlay h2{margin-top:0}#overlay button{margin:6px 4px 0 0}
+</style></head><body><div id="ui"></div><canvas id="cv"></canvas><div id="overlay"><div class="panel" id="overlayContent"></div></div><script>
+let RN=Math.random;const $=s=>document.querySelector(s),CS=48,T=4,wr=a=>Math.atan2(Math.sin(a),Math.cos(a)),cl=(v,a,b)=>Math.max(a,Math.min(b,v)),rd=()=>RN(),kn=c=>c.replace(/^(Key|Digit)/,'');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={g(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}},s(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const DEF={name:'标准',maxSpeed:110,accel:320,size:14,bulletSize:2.2,bSpeed:260,bDecay:8,ammo:6,minInt:.25,per3:6,barrel:'single',refill:true};
+const PM=[['maxSpeed','最大速度',40,260,5],['accel','启动速度（加速度）',60,900,10],['size','坦克大小',8,16,1],['bulletSize','子弹半径',1,5,.2],['bSpeed','炮弹初速',100,600,10],['bDecay','炮弹速度衰减（每秒）',0,60,1],['ammo','最大携带炮弹数',1,20,1],['minInt','最小发炮间隔（秒）',.05,2,.05],['per3','每3秒最多发炮次数',1,15,1]];
+const MS=[[6,4,'极小'],[8,6,'小'],[10,7,'中小'],[13,9,'中'],[17,12,'中大'],[22,15,'大'],[30,21,'特大'],[40,28,'巨大']];
+const COL=['#1e6fe0','#d83a34','#2a9d3a','#e69500','#8e44ad','#138d90','#8b5a2b','#d6409f','#536dfe','#00897b','#c0a000','#6d4c41','#3949ab','#7b1fa2','#558b2f','#ef6c00'],SK=['盾','疾','双','三','散','弹'];
+const TY={maze:'迷宫',arena:'竞技场（散落墙段）',rooms:'四合院（多房间）'},BR={single:'单管',double:'双管',triple:'三管',spread:'散弹'};
+const DEF_FAC=['正义联盟','铁幕帝国','北境财团','沙海同盟','苍穹战线','幽影佣兵团'];
+const WORLD_LORE='公元 2039 年，第三次世界大战全面爆发。四大军事集团在各大洲展开残酷拉锯，战火吞噬了昔日的秩序。作为【{F0}】新晋装甲指挥官，你必须驾驶战车冲出重围、联合友军，逐一击败各大敌方阵营与第三方武装，让和平与正义重返大地！';
+let models=LS.g('tt_m',[]),S=Object.assign({turn:3.2,view:10,vs:5,cm:'follow',mm:true,ab:2,aM:false,aA:false,am:'0',keys:['KeyQ','KeyE','KeyF'],fac:[...DEF_FAC]},LS.g('tt_s',{}));
+if(!Array.isArray(S.fac)||S.fac.length<6)S.fac=[...DEF_FAC];
+let Q={n:2,ais:[{lv:3,m:'标准',team:2},{lv:3,m:'标准',team:2}],pm:'标准',size:3,md:3,type:'maze',mb:4,mode:'player',teams:2,playerTeam:0,tr:{}},ed={...DEF,name:'我的坦克'},G=null,raf=0,rb=null,mmsg='';
+const K={},mouse={x:0,y:0,down:0},ui=$('#ui'),cv=$('#cv'),sv=()=>LS.s('tt_s',S),gm=n=>n==='__cp'?cpModel():CM[n]?{...DEF,...CM[n]}:({...DEF,...(n==='标准'?{}:models.find(m=>m.name===n)||{})});
+const o_=(a,v)=>a.map(([x,l])=>`<option value="${esc(x)}"${x==v?' selected':''}>${esc(l)}</option>`).join(''),mo_=v=>o_([['标准','标准坦克'],...models.map(m=>[m.name,m.name])],v);
+function facArr(){return(CG&&SV[cur]&&Array.isArray(SV[cur].fac)&&SV[cur].fac.length>=6)?SV[cur].fac:(S.fac||DEF_FAC)}
+function facName(t){return facArr()[t-1]||('阵营 '+t)}
+function fmtStory(s){const a=facArr();return s.replace(/\{F([0-5])\}/g,(_,i)=>a[+i]||DEF_FAC[+i])}
+
+/* ---------- 地图与碰撞 ---------- */
+function mkMap(cols,rows,type,df){const H=[...Array(rows+1)].map(()=>Array(cols).fill(false)),V=[...Array(rows)].map(()=>Array(cols+1).fill(false));
+ if(type==='maze'){H.forEach(r=>r.fill(true));V.forEach(r=>r.fill(true));const sn=[...Array(rows)].map(()=>Array(cols).fill(false)),st=[[rd()*cols|0,rd()*rows|0]];sn[st[0][1]][st[0][0]]=true;
+  while(st.length){const[c,r]=st[st.length-1],nb=[[c+1,r],[c-1,r],[c,r+1],[c,r-1]].filter(([a,b])=>a>=0&&b>=0&&a<cols&&b<rows&&!sn[b][a]);if(!nb.length){st.pop();continue}
+   const[a,b]=nb[rd()*nb.length|0];sn[b][a]=true;if(a>c)V[r][a]=false;else if(a<c)V[r][c]=false;else if(b>r)H[b][c]=false;else H[r][c]=false;st.push([a,b])}
+  const p=[.55,.35,.2,.1,.04][df-1];for(let r=1;r<rows;r++)for(let c=0;c<cols;c++)if(rd()<p)H[r][c]=false;for(let r=0;r<rows;r++)for(let c=1;c<cols;c++)if(rd()<p)V[r][c]=false}
+ else if(type==='arena'){const n=cols*rows*[.1,.18,.28,.4,.55][df-1];for(let i=0;i<n;i++){const L=1+(rd()*3|0);if(rd()<.5){const r=1+(rd()*(rows-1)|0),c=rd()*cols|0;for(let k=0;k<L&&c+k<cols;k++)H[r][c+k]=true}else{const c=1+(rd()*(cols-1)|0),r=rd()*rows|0;for(let k=0;k<L&&r+k<rows;k++)V[r+k][c]=true}}}
+ else{const k=[6,5,4,4,3][df-1];for(let r=0;r<rows;r++)for(let c=1;c<cols;c++)if(c%k===0&&r%k!==1)V[r][c]=true;for(let r=1;r<rows;r++)for(let c=0;c<cols;c++)if(r%k===0&&c%k!==1)H[r][c]=true;
+  const comp=new Int32Array(cols*rows).fill(-1);let cid=0;
+  for(let s=0;s<cols*rows;s++)if(comp[s]<0){const q=[s];comp[s]=cid;for(let i=0;i<q.length;i++){const u=q[i],uc=u%cols,ur=u/cols|0;
+   if(uc+1<cols&&!V[ur][uc+1]&&comp[u+1]<0){comp[u+1]=cid;q.push(u+1)}if(uc>0&&!V[ur][uc]&&comp[u-1]<0){comp[u-1]=cid;q.push(u-1)}
+   if(ur+1<rows&&!H[ur+1][uc]&&comp[u+cols]<0){comp[u+cols]=cid;q.push(u+cols)}if(ur>0&&!H[ur][uc]&&comp[u-cols]<0){comp[u-cols]=cid;q.push(u-cols)}}cid++}
+  if(cid>1){const par=Array.from({length:cid},(_,i)=>i),find=x=>par[x]===x?x:par[x]=find(par[x]),ed=[];
+   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const u=r*cols+c;if(c+1<cols&&V[r][c+1])ed.push([0,r,c+1,u,u+1]);if(r+1<rows&&H[r+1][c])ed.push([1,r+1,c,u,u+cols])}
+   for(let i=ed.length-1;i>0;i--){const j=rd()*(i+1)|0;[ed[i],ed[j]]=[ed[j],ed[i]]}
+   for(const[tp,r,c,u,v]of ed){const a=find(comp[u]),b=find(comp[v]);if(a!==b){par[a]=b;if(tp===0)V[r][c]=false;else H[r][c]=false}}}}
+ H[0].fill(true);H[rows].fill(true);V.forEach(r=>{r[0]=true;r[cols]=true});
+ const R=[],B=[...Array(cols*rows)].map(()=>[]),add=(x,y,w,h)=>{const q={x,y,w,h};R.push(q);for(let r=Math.max(0,y/CS|0);r<=Math.min(rows-1,(y+h)/CS|0);r++)for(let c=Math.max(0,x/CS|0);c<=Math.min(cols-1,(x+w)/CS|0);c++)B[r*cols+c].push(q)};
+ for(let r=0;r<=rows;r++)for(let c=0;c<cols;c++)if(H[r][c])add(c*CS-T/2,r*CS-T/2,CS+T,T);
+ for(let r=0;r<rows;r++)for(let c=0;c<=cols;c++)if(V[r][c])add(c*CS-T/2,r*CS-T/2,T,CS+T);
+ return{cols,rows,H,V,R,B,add}}
+function push(M,x,y,rad){let hit=false,nx=0,ny=0,bw=false;const c=cl(x/CS|0,0,M.cols-1),r=cl(y/CS|0,0,M.rows-1);
+ for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const rr=r+dr,cc=c+dc;if(rr<0||cc<0||rr>=M.rows||cc>=M.cols)continue;
+  for(const q of M.B[rr*M.cols+cc]){const px=cl(x,q.x,q.x+q.w),py=cl(y,q.y,q.y+q.h);let dx=x-px,dy=y-py,d=Math.hypot(dx,dy);
+   if(d<rad){hit=true;if(q.bw)bw=true;if(d<1e-6){const l=x-q.x,g=q.x+q.w-x,t=y-q.y,b=q.y+q.h-y,m=Math.min(l,g,t,b);
+     if(m===l){dx=-1;dy=0;d=-l}else if(m===g){dx=1;dy=0;d=-g}else if(m===t){dx=0;dy=-1;d=-t}else{dx=0;dy=1;d=-b}
+     x+=dx*(rad-d);y+=dy*(rad-d);nx+=dx;ny+=dy}else{const k=(rad-d)/d;x+=dx*k;y+=dy*k;nx+=dx/d;ny+=dy/d}}}}
+ const nl=Math.hypot(nx,ny);if(nl>0){nx/=nl;ny/=nl}return[x,y,nx,ny,hit,bw]}
+function trace(M,x,y,a,mb,maxL){const pts=[x,y];let vx=Math.cos(a),vy=Math.sin(a),L=0,b=0;
+ while(L<maxL){x+=vx*5;y+=vy*5;L+=5;const p=push(M,x,y,3);if(p[4]){x=p[0];y=p[1];const d=vx*p[2]+vy*p[3];if(d<0){vx-=2*d*p[2];vy-=2*d*p[3]}pts.push(x,y);if(p[5]||++b>mb)return pts}}
+ pts.push(x,y);return pts}
+function dseg(px,py,x1,y1,x2,y2){const dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy;let t=l?((px-x1)*dx+(py-y1)*dy)/l:0;t=cl(t,0,1);return Math.hypot(px-x1-t*dx,py-y1-t*dy)}
+function pd(p,x,y){let m=1e9;for(let i=0;i+3<p.length;i+=2)m=Math.min(m,dseg(x,y,p[i],p[i+1],p[i+2],p[i+3]));return m}
+function fs(M,x,y,tx,ty,mb,rad){const c=[];for(let k=0;k<90;k++){const a=k*Math.PI/45;c.push([pd(trace(M,x,y,a,mb,1100),tx,ty),a])}
+ c.sort((p,q)=>p[0]-q[0]);let ba=null,bd=1e9;for(let i=0;i<2;i++)for(let k=-8;k<=8;k++){const a=c[i][1]+k*.012,d=pd(trace(M,x,y,a,mb,1100),tx,ty);if(d<bd){bd=d;ba=a}}return bd<rad?ba:null}
+function nbs(M,c,r){const id=r*M.cols+c,o=[];if(!M.V[r][c+1])o.push(id+1);if(!M.V[r][c])o.push(id-1);if(!M.H[r+1][c])o.push(id+M.cols);if(!M.H[r][c])o.push(id-M.cols);return o}
+function reach(M,c0,r0){const s=new Set([r0*M.cols+c0]),q=[r0*M.cols+c0];for(let i=0;i<q.length;i++){const id=q[i];for(const j of nbs(M,id%M.cols,id/M.cols|0))if(!s.has(j)){s.add(j);q.push(j)}}return q}
+function bfs(M,sc,sr,gc,gr,av){if(sc===gc&&sr===gr)return null;const pv=new Int32Array(M.cols*M.rows).fill(-1),s=sr*M.cols+sc,g0=gr*M.cols+gc,q=[s];pv[s]=s;
+ for(let i=0;i<q.length&&pv[g0]<0;i++){const id=q[i];for(const j of nbs(M,id%M.cols,id/M.cols|0))if(pv[j]<0&&!(av&&G.bad[j]&&j!==g0)){pv[j]=id;q.push(j)}}
+ if(pv[g0]<0)return null;let g=g0;while(pv[g]!==s)g=pv[g];return[g%M.cols,g/M.cols|0]}
+
+/* ---------- 坦克、炮弹、技能 ---------- */
+const cc=t=>[cl(t.x/CS|0,0,G.M.cols-1),cl(t.y/CS|0,0,G.M.rows-1)],wld=(x,y)=>[G.cx+(x-cv.width/2)/G.sc,G.cy+(y-cv.height/2)/G.sc];
+function barrels(t){const s=t.m.size,bm=t.ov||t.m.barrel,ds=bm==='double'?[[0,-s*.3],[0,s*.3]]:bm==='triple'?[[-.22,0],[0,0],[.22,0]]:bm==='spread'?[-.4,-.2,0,.2,.4].map(o=>[o,0]):[[0,0]];
+ return ds.map(([o,l])=>[t.a+o,t.x+Math.cos(t.a)*s*.9-Math.sin(t.a)*l,t.y+Math.sin(t.a)*s*.9+Math.cos(t.a)*l])}
+function fire(t){const g=G,now=g.t,m=t.m;t.shots=t.shots.filter(s=>now-s<3);if(t.sd||t.ammo<=0||now-t.last<m.minInt||t.shots.length>=m.per3)return 0;
+ const bs=barrels(t);for(const[a,x,y]of bs)if(push(g.M,x,y,m.bulletSize)[4]||push(g.M,(x+t.x)/2,(y+t.y)/2,m.bulletSize)[4])return 0;
+ const vol={n:bs.length};for(const[a,x,y]of bs)g.bl.push({x,y,dx:Math.cos(a),dy:Math.sin(a),s:m.bSpeed,dec:m.bDecay,b:0,age:0,o:t,vol,r:m.bulletSize});
+ t.ammo--;t.last=now;t.shots.push(now);return 1}
+function useSk(t,i){const k=t.inv[i];if(!k)return;t.inv.splice(i,1);if(k==='盾')t.sh=5;else if(k==='雷'){G.mines.push({x:t.x,y:t.y,arm:G.t+2,own:t});const c=cc(t);G.bad[c[1]*G.M.cols+c[0]]=1}else if(k==='疾')t.bo=5;else if(k==='弹')t.ammo=t.m.ammo;else{t.ov={'双':'double','三':'triple','散':'spread'}[k];t.ovT=8}}
+function drive(t,dt,thr,tr){const m=t.m,mx=m.maxSpeed*(t.bo>0?1.6:1)*(t.sf||1)*(t.sd?.4:1);t.a+=tr*(t.isP?S.turn:3)*dt;
+ if(thr)t.v+=thr*m.accel*dt*(thr>0&&t.v<0?2:1);else t.v-=Math.sign(t.v)*Math.min(Math.abs(t.v),m.accel*1.5*dt);
+ t.v=cl(t.v,-mx*.6,mx);const p=push(G.M,t.x+Math.cos(t.a)*t.v*dt,t.y+Math.sin(t.a)*t.v*dt,m.size*.65);t.x=p[0];t.y=p[1];if(p[4])t.v*=.6}
+function steer(t,x,y,dt,s){const df=wr(Math.atan2(y-t.y,x-t.x)-t.a);drive(t,dt,Math.abs(df)<.8?s:0,cl(df*4,-1,1))}
+function threat(t,R=170){for(const b of G.bl){if(b.o===t&&b.age<.4)continue;const px=t.x-b.x,py=t.y-b.y,vx=b.dx*b.s,vy=b.dy*b.s,v2=vx*vx+vy*vy;if(v2<1)continue;
+ const tt=cl((px*vx+py*vy)/v2,0,.7),cx=px-vx*tt,cy=py-vy*tt;if(Math.hypot(cx,cy)<t.m.size+8&&Math.hypot(px,py)<R){const sg=(px*-b.dy+py*b.dx)>=0?1:-1;return[-b.dy*sg,b.dx*sg]}}return null}
+function path(t,gx,gy,tx,ty){if(G.t>t.nm){t.nm=G.t+(t.ai>=7?.15:.25);const c=cc(t),n=bfs(G.M,c[0],c[1],gx,gy,1)||bfs(G.M,c[0],c[1],gx,gy);t.np=n?[(n[0]+.5)*CS,(n[1]+.5)*CS]:[tx,ty]}return t.np||[tx,ty]}
+
+/* ---------- 玩家与 AI ---------- */
+function pStep(t,dt){const M=G.M,thr=(K.KeyW||K.ArrowUp?1:0)-(K.KeyS||K.ArrowDown?1:0),tr=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),as=G.as,[wx,wy]=wld(mouse.x,mouse.y);
+ if(as==='move'&&mouse.down&&!thr&&!tr){const th=(!CG||cpV('path')>=2)?threat(t):null;
+  if(th)steer(t,t.x+th[0]*50,t.y+th[1]*50,dt,1);
+  else if(Math.hypot(wx-t.x,wy-t.y)>t.m.size*1.2){const n=path(t,cl(wx/CS|0,0,M.cols-1),cl(wy/CS|0,0,M.rows-1),wx,wy);steer(t,n[0],n[1],dt,1)}else drive(t,dt,0,0)}
+ else if(as==='aim'&&mouse.down){if(G.t>t.nb){t.nb=G.t+.12;const d=Math.hypot(wx-t.x,wy-t.y),a=Math.atan2(wy-t.y,wx-t.x);t.bs=pd(trace(M,t.x,t.y,a,0,d),wx,wy)<8?a:(!CG||cpV('aa')>=2)?fs(M,t.x,t.y,wx,wy,Math.min(G.maxB,CG?[0,0,1,3,5][cpV('aa')]:5),9):null}
+  if(t.bs!=null){const df=wr(t.bs-t.a);drive(t,dt,thr,cl(df*6,-1,1));if(Math.abs(df)<.05)fire(t)}else drive(t,dt,thr,tr)}
+ else drive(t,dt,thr,tr);
+ if(K.Space)fire(t)}
+const AP=[{e:.5,r:1.2,d:0,b:0,s:.55},{e:.3,r:.8,d:0,b:0,s:.7},{e:.15,r:.5,d:.5,b:0,s:.85},{e:.06,r:.3,d:.8,b:1,s:1},{e:.02,r:.12,d:1,b:1,s:1},{e:0,r:.01,d:1,b:1,s:1.15},{e:0,r:0,d:1,b:1,s:1.32},{e:0,r:0,d:1,b:0,s:1},{e:0,r:0,d:1,b:0,s:1},{e:0,r:0,d:1,b:0,s:1}];
+function smartDodge(t){const g=G,V=t.m.maxSpeed*(t.bo>0?1.6:1)*(t.sf||1)*(t.sd?.4:1),R=t.m.size*.7,H=.85,ST=.05,NS=Math.round(H/ST),cands=[];
+ for(const b of g.bl){if(b.o===t&&b.age<.3)continue;const dx=t.x-b.x,dy=t.y-b.y;if(dx*dx+dy*dy>240*240)continue;const ux=b.dx*b.s,uy=b.dy*b.s,v2=ux*ux+uy*uy;if(v2<400)continue;
+  const tt=(dx*ux+dy*uy)/v2;if(tt<-.1||tt>1.15)continue;const mx=dx-ux*tt,my=dy-uy*tt;if(mx*mx+my*my>130*130)continue;
+  if(!b._pt||b._ptT!==g.t){const pts=[];let x=b.x,y=b.y,ddx=b.dx,ddy=b.dy,s=b.s,t2=0;pts.push([x,y,0]);
+   while(t2<H&&s>40){t2+=ST;x+=ddx*s*ST;y+=ddy*s*ST;s=Math.max(0,s-b.dec*ST);const p=push(g.M,x,y,3);if(p[4]){x=p[0];y=p[1];const k=ddx*p[2]+ddy*p[3];if(k<0){ddx-=2*k*p[2];ddy-=2*k*p[3]}}pts.push([x,y,t2])}
+   b._pt=pts;b._ptT=g.t}
+  cands.push({pts:b._pt,r:(b.r||2.2)})}
+ if(!cands.length)return null;
+ const dirs=[{h:t.a,thr:1,tr:0},{h:t.a,thr:-1,tr:0},{h:t.a,thr:.6,tr:0},{h:t.a,thr:-.6,tr:0}];
+ for(const deg of[25,50,90,135,180]){const rad=deg*Math.PI/180;for(const sgn of[1,-1])for(const thr of[1,.8,-.8])dirs.push({h:t.a+sgn*rad,thr,tr:rad/3})}
+ const evalDir=c=>{let minM=1e9;const da=c.thr>0?c.h:c.h+Math.PI,vx=Math.cos(da),vy=Math.sin(da),spd=Math.abs(c.thr)*(c.thr>0?1:.6)*V*.75;
+  for(let i=1;i<=NS;i++){const mt=Math.max(0,i*ST-c.tr),px=t.x+vx*spd*mt,py=t.y+vy*spd*mt;for(const cd of cands){const j=Math.min(i,cd.pts.length-1),m=Math.hypot(px-cd.pts[j][0],py-cd.pts[j][1])-(R+cd.r);if(m<minM)minM=m}if(minM<-50)break}return minM};
+ if(evalDir({h:t.a,thr:t.v>=0?1:-1,tr:0})>12)return null;
+ let best=null,bestM=-1e9;const safeList=[];
+ for(const c of dirs){c.m=evalDir(c);if(c.m>bestM){bestM=c.m;best=c}if(c.m>=10)safeList.push(c)}
+ if(safeList.length){safeList.sort((a,b)=>(a.tr-b.tr)||(b.m-a.m));return safeList[0]}return best}
+function aiStep(t,dt){if(t.ai>=10)return maxStep(t,dt);if(t.ai>=9)return plusStep(t,dt);if(t.ai>=8)return claudeStep(t,dt);
+ const isG=t.ai>=6,isD=t.ai>=7,p=AP[t.ai-1]||AP[4],M=G.M;let tg=null,bd=1e9;
+ for(const o of G.ts)if(o!==t&&o.alive&&o.team!==t.team){const d=Math.hypot(o.x-t.x,o.y-t.y),f=G.ts.filter(a=>a.alive&&a.team===t.team&&a.targetId===o.id).length,sc=d*(1+f*.22);if(sc<bd){bd=sc;tg=o}}
+ if(isD&&tg){let s2=1e9,t2=null,d2=bd;for(const o of G.ts)if(o!==t&&o.alive&&o.team!==t.team){const d=Math.hypot(o.x-t.x,o.y-t.y),f=G.ts.filter(a=>a.alive&&a.team===t.team&&a.targetId===o.id).length;let sc=d*(1+f*.22);if(o.ammo<=0)sc*=.62;if(o.sh>0)sc*=1.35;if(o.inv.length)sc*=1.1;if(o.los&&Math.abs(wr(Math.atan2(t.y-o.y,t.x-o.x)-o.a))<.12)sc*=1.2;if(sc<s2){s2=sc;t2=o;d2=d}}if(t2){tg=t2;bd=d2}}
+ t.targetId=tg?tg.id:null;if(!tg)return drive(t,dt,0,0);
+ if(isG&&t.inv.length){for(let i=t.inv.length-1;i>=0;i--){const k=t.inv[i];if(['疾','双','三','散'].includes(k))useSk(t,i);else if(k==='弹'&&t.ammo<=1)useSk(t,i);else if(isD&&k==='雷'&&bd>100&&bd<300)useSk(t,i);else if(isD&&k==='盾'&&t.sh<=0&&bd<190)useSk(t,i)}}
+ else if(t.inv.length&&G.t>t.nk){t.nk=G.t+1.5+rd()*3;if((t.inv[0]!=='盾'&&t.inv[0]!=='雷')||bd<250)useSk(t,0)}
+ if(t.dodgeT>0){t.dodgeT-=dt;steer(t,t.dx,t.dy,dt,1);if(!isG||isD)return}
+ const lg=lzGuard(t);if(lg&&lg[2])return steer(t,lg[0],lg[1],dt,1);
+ if(isD){const dg=smartDodge(t);if(dg){if(dg.m<0&&t.sh<=0&&t.inv.includes('盾'))useSk(t,t.inv.indexOf('盾'));const df=wr(dg.h-t.a);drive(t,dt,Math.abs(df)<.5?dg.thr:0,cl(df*5,-1,1));
+  if(tg&&t.ammo>0&&!t.sd&&G.t>t.last+t.m.minInt&&Math.abs(wr(Math.atan2(tg.y-t.y,tg.x-t.x)-t.a))<.07&&!allyInLine(t,t.a))fire(t);return}}
+ if(!isD&&p.d){const th=threat(t,isG?250:170);if(th&&(isG||rd()<p.d)){t.dodgeT=isG?.3:.35;t.dx=t.x+th[0]*60;t.dy=t.y+th[1]*60;if((isG||t.ai>=4)&&t.sh<=0&&t.inv.includes('盾'))useSk(t,t.inv.indexOf('盾'))}}
+ if(G.t>t.nl){t.nl=G.t+(isD?.03:(isG?.04:.12));t.los=pd(trace(M,t.x,t.y,Math.atan2(tg.y-t.y,tg.x-t.x),0,bd),tg.x,tg.y)<tg.m.size*.8;t.ta=tntAim(t,tg)}
+ let aim=null;
+ if(t.ta!=null)aim=t.ta;
+ else if(isD&&t.los){let tt=bd/Math.max(80,t.m.bSpeed||260),px=tg.x,py=tg.y;for(let i=0;i<4;i++){px=tg.x+Math.cos(tg.a)*tg.v*tt;py=tg.y+Math.sin(tg.a)*tg.v*tt;tt=Math.hypot(px-t.x,py-t.y)/Math.max(80,(t.m.bSpeed||260)-t.m.bDecay*tt*.5)}px=tg.x+Math.cos(tg.a)*tg.v*tt;py=tg.y+Math.sin(tg.a)*tg.v*tt;const pa=Math.atan2(py-t.y,px-t.x);aim=pd(trace(M,t.x,t.y,pa,0,Math.hypot(px-t.x,py-t.y)+24),px,py)<tg.m.size*.9?pa:Math.atan2(tg.y-t.y,tg.x-t.x)}
+ else if(t.los){if(isG&&tg.v){const sp=t.m.bSpeed||260,tt=bd/sp,px=tg.x+Math.cos(tg.a)*tg.v*tt,py=tg.y+Math.sin(tg.a)*tg.v*tt,pa=Math.atan2(py-t.y,px-t.x);aim=pd(trace(M,t.x,t.y,pa,0,Math.hypot(px-t.x,py-t.y)),px,py)<tg.m.size*.85?pa:Math.atan2(tg.y-t.y,tg.x-t.x)}else aim=Math.atan2(tg.y-t.y,tg.x-t.x)}
+ else if(p.b){const bi=isD?.08:(isG?.12:.6);if(G.t>t.nb){t.nb=G.t+bi;t.bs=fs(M,t.x,t.y,tg.x,tg.y,Math.min(G.maxB,isD?15:isG?10:4),tg.m.size*.8);t.bsT=G.t+bi}if(t.bs!=null&&G.t<t.bsT)aim=t.bs}
+ const isSafe=a=>{const tr1=trace(M,t.x,t.y,a,1,55);return!(tr1.length>=4&&Math.hypot(tr1[2]-t.x,tr1[3]-t.y)<t.m.size+15)};
+ if(aim!=null&&!t.sd){const df=wr(aim+(isG?0:t.err)-t.a),thr=isG?(bd<110?-1:(bd>240?1:0)):0;drive(t,dt,thr,cl(df*(isD?12:isG?8:5),-1,1));
+  if(Math.abs(df)<(isD?.04:isG?.08:.05)&&G.t>t.rt&&!allyInLine(t,t.a)&&(!isG||isSafe(t.a))&&fire(t)){t.rt=G.t+(isG?0:p.r*(.5+rd()));t.err=(rd()-.5)*2*p.e}}
+ else{let g=cc(tg);if(t.ai===1){const c=cc(t);if(!t.wg||(c[0]===t.wg[0]&&c[1]===t.wg[1])||G.t>t.wt){const id=G.fr[rd()*G.fr.length|0];t.wg=[id%M.cols,id/M.cols|0];t.wt=G.t+5}g=t.wg}
+  const pg=(isG||t.ai>=3)&&portalGoal(t,tg);if(pg)g=pg;const n=path(t,g[0],g[1],pg?(g[0]+.5)*CS:tg.x,pg?(g[1]+.5)*CS:tg.y);if(lg)return drive(t,dt,0,0);steer(t,n[0],n[1],dt,p.s)}}
+
+/* ---------- Claude / Plus / Max AI ---------- */
+const CL={H:1.0,ST:.0625},CC=[[0,0,.2,0]];for(const a of[1,0,-1])for(const b of[-1,0,1])for(const d of[.25,.55])for(const e of[1,-1])if(a||b||e>0)CC.push([a,b,d,e]);
+function cTraj(g,x,y,dx,dy,s,dec,r,bc,t0,own,imm,gh){const N=Math.round(CL.H/CL.ST),P=[t0<=0?[x,y]:null],W=[r];let rr=r;
+ for(let k=1;k<=N;k++){if(k*CL.ST<t0||s<40||bc>g.maxB){P.push(null);W.push(rr);continue}const n=Math.max(1,Math.ceil(s*CL.ST/5)),st=s*CL.ST/n;
+  for(let i=0;i<n;i++){x+=dx*st;y+=dy*st;const q=push(g.M,x,y,3);if(q[4]){x=q[0];y=q[1];const d=dx*q[2]+dy*q[3];if(d<0){dx-=2*d*q[2];dy-=2*d*q[3]}if(q[5])rr=r+8;else bc++}}s-=dec*CL.ST;P.push([x,y]);W.push(rr)}return{P,W,own,imm,gh}}
+function cPred(g){if(g._cpT===g.t)return g._cp;g._cp=g.bl.map(b=>cTraj(g,b.x,b.y,b.dx,b.dy,b.s,b.dec,b.r||2.2,b.b,0,b.o,b.b?0:Math.max(0,.12-b.age),0));g._cpT=g.t;return g._cp}
+function cGhosts(g,t){const o=[];for(const e of g.ts){if(!e.alive||e.team===t.team||e.ammo<=0||e.sd)continue;const m=e.m,r=m.bulletSize||2.2,rdy=Math.max(0,e.last+m.minInt-g.t),ang=Math.atan2(t.y-e.y,t.x-e.x);if(Math.hypot(t.x-e.x,t.y-e.y)>650)continue;
+ const bs=barrels(e);for(const[a,x,y]of bs.length>3?[bs[0],bs[bs.length>>1],bs[bs.length-1]]:bs)o.push(cTraj(g,x,y,Math.cos(a),Math.sin(a),m.bSpeed,m.bDecay,r,0,rdy,null,0,1));
+ if(t.vis.includes(e.id))o.push(cTraj(g,e.x+Math.cos(ang)*m.size*.9,e.y+Math.sin(ang)*m.size*.9,Math.cos(ang),Math.sin(ang),m.bSpeed,m.bDecay,r,0,Math.max(rdy,Math.abs(wr(ang-e.a))/3+.1),null,0,1))}return o}
+function cEvents(g,sh){if(g._ceT===g.t)return g._ce;const ev=[];
+ if(g.tnt.length||g.mines.length){const fz=[];for(const c of g.tnt)if(c.fuse&&!c.d)fz.push({x:c.x,y:c.y,t:Math.max(0,c.fuse-g.t),R:110,c});
+  for(const h of sh)for(const c of g.tnt)if(!c.fuse&&!fz.some(f=>f.c===c))for(let k=1;k<h.P.length;k++){const p=h.P[k];if(p&&Math.hypot(p[0]-c.x,p[1]-c.y)<13+h.W[k]){fz.push({x:c.x,y:c.y,t:k*CL.ST,R:110,c});break}}
+  for(let i=0;i<fz.length;i++){const f=fz[i];for(const c of g.tnt)if(!c.d&&!fz.some(z=>z.c===c)&&Math.hypot(c.x-f.x,c.y-f.y)<137)fz.push({x:c.x,y:c.y,t:f.t+.12,R:110,c})}ev.push(...fz);
+  for(const n of g.mines){if(n.d)continue;if(n.det!=null)ev.push({x:n.x,y:n.y,t:Math.max(0,n.det-g.t),R:60});else for(const f of fz)if(Math.hypot(n.x-f.x,n.y-f.y)<f.R){ev.push({x:n.x,y:n.y,t:f.t+.15,R:60});break}}}
+ g._ce=ev;g._ceT=g.t;return ev}
+function cSim(t,c,HK,ev,en){const g=G,M=g.M,m=t.m,N=Math.round(CL.H/CL.ST),dt=CL.ST,ac=m.accel,Vm=m.maxSpeed*(t.bo>0?1.6:1)*(t.sf||1),rad=m.size*.65,hr=m.size*.7;let x=t.x,y=t.y,a=t.a,v=t.v,sc=0,mc=40,hit=0,hs=0;
+ for(let k=1;k<=N&&!hit;k++){const T=k*dt,ph=T<=c[2],thr=ph?c[0]:c[3],tr=ph?c[1]:0,px=x,py=y;a+=tr*3*dt;if(thr)v+=thr*ac*dt*(thr>0&&v<0?2:1);else v-=Math.sign(v)*Math.min(Math.abs(v),ac*1.5*dt);
+  const sd=g.sand[Math.min(M.rows-1,y/CS|0)*M.cols+Math.min(M.cols-1,x/CS|0)],mx=Vm*(sd?.4:1);v=cl(v,-mx*.6,mx);const q=push(M,x+Math.cos(a)*v*dt,y+Math.sin(a)*v*dt,rad);x=q[0];y=q[1];if(q[4])v*=.6;
+  if(sd)sc-=1.2;for(const p of g.ports)if(Math.hypot(x-p.x,y-p.y)<16)sc-=6;if(t.sh>T)continue;
+  for(const h of HK[k]){const p=h.P[k];if(!p||(h.own===t&&T<h.imm))continue;const o=h.P[k-1]||p,d=Math.min(dseg(x,y,o[0],o[1],p[0],p[1]),dseg(px,py,o[0],o[1],p[0],p[1]))-(hr+h.W[k]);if(d<0){if(h.gh)hs+=1-T/CL.H;else if(!hit)hit=T}else if(d<mc)mc=d}
+  if(!hit)for(const l of g.lz)if((lzs(l,g.t+T)===2||lzs(l,g.t+T+.12)===2)&&dseg(x,y,l.x1,l.y1,l.x2,l.y2)<m.size*.5+7){hit=T;break}
+  if(!hit)for(const n of g.mines)if(!n.d&&g.t+T>=n.arm&&Math.hypot(x-n.x,y-n.y)<m.size*.6+11){hit=T;break}
+  if(!hit)for(const e of ev)if(Math.abs(T-e.t)<=dt*.6&&Math.hypot(x-e.x,y-e.y)<e.R+m.size*.4+8){hit=T;break}}
+ if(push(M,x,y,rad+14)[4])sc-=3;sc-=(t.exW||26)*((t.ex&&t.ex[Math.min(M.rows-1,y/CS|0)*M.cols+Math.min(M.cols-1,x/CS|0)])||0);
+ if(t.aimT)sc+=(t.aimW||8)*(1-Math.abs(wr(Math.atan2(t.aimT.y-y,t.aimT.x-x)-a))/Math.PI);if(t.goalP)sc-=(t.goalW||2)*Math.hypot(x-t.goalP.x,y-t.goalP.y)/CS;
+ if(t.mx){if(g._bwc){const bi=Math.min(M.rows-1,y/CS|0)*M.cols+Math.min(M.cols-1,x/CS|0);if(g._bwc[bi]<100)sc-=(100-g._bwc[bi])*.35}for(const c of g.tnt){const d=Math.hypot(x-c.x,y-c.y);if(d<150)sc-=(150-d)*.12}}
+ let ed=1e9;for(const o of en)ed=Math.min(ed,Math.hypot(x-o.x,y-o.y));if(ed<130)sc-=(130-ed)*.06;if(t.cc&&c[0]===t.cc[0]&&c[1]===t.cc[1]&&c[3]===t.cc[3]&&g.t-t.ct<c[2]+.15)sc+=9;
+ return{s:sc+2*Math.min(mc,25)-(hit?1000-120*hit:0)-hs*180,hit,mc,hs}}
+function cPlan(t){const g=G,m=t.m,N=Math.round(CL.H/CL.ST),R=m.maxSpeed*(t.bo>0?1.6:1)*CL.H+90,sh=cPred(g),ev=cEvents(g,sh),en=g.ts.filter(o=>o!==t&&o.alive&&o.team!==t.team);
+ const HK=[];for(let k=0;k<=N;k++)HK.push([]);let nh=0;for(const h of sh.concat(cGhosts(g,t)))for(let k=1;k<=N;k++){const p=h.P[k];if(p&&Math.abs(p[0]-t.x)<R&&Math.abs(p[1]-t.y)<R){HK[k].push(h);nh++}}
+ const ns=g.lz.some(l=>dseg(t.x,t.y,l.x1,l.y1,l.x2,l.y2)<100)||g.mines.some(n=>Math.hypot(n.x-t.x,n.y-t.y)<100)||ev.some(e=>e.t<CL.H&&Math.hypot(e.x-t.x,e.y-t.y)<e.R+130);if(!nh&&!ns)return null;
+ const stay=cSim(t,CC[0],HK,ev,en);if(!(stay.hit>0||stay.mc<16||stay.hs>.12))return{danger:false};if(!(g.t<t.exT)){t.exT=g.t+.25;t.ex=cExp(t,en)}
+ let best=CC[0],bs=stay.s,bh=stay.hit;for(let i=1;i<CC.length;i++){const r=cSim(t,CC[i],HK,ev,en);if(r.s>bs){bs=r.s;best=CC[i];bh=r.hit}}return{c:best,hit:bh,danger:true,real:stay.hit>0}}
+function cExp(t,en){const g=G,M=g.M,c=cc(t),o={};for(let r=c[1]-3;r<=c[1]+3;r++)for(let q=c[0]-3;q<=c[0]+3;q++){if(r<0||q<0||r>=M.rows||q>=M.cols)continue;const x=(q+.5)*CS,y=(r+.5)*CS;let n=0;for(const e of en){const d=Math.hypot(x-e.x,y-e.y);if(d<650&&pd(trace(M,e.x,e.y,Math.atan2(y-e.y,x-e.x),0,d),x,y)<t.m.size)n++}o[r*M.cols+q]=n}return o}
+function cSafe(t,en){const g=G,M=g.M,m=t.m;let best=null,bs=-1e9;for(let k=0;k<14;k++){const id=g.fr[rd()*g.fr.length|0],x=(id%M.cols+.5)*CS,y=((id/M.cols|0)+.5)*CS,dd=Math.hypot(x-t.x,y-t.y);if(dd>420)continue;let md=1e9,ex=0;for(const o of en){const d=Math.hypot(x-o.x,y-o.y);md=Math.min(md,d);if(d<520&&pd(trace(M,o.x,o.y,Math.atan2(y-o.y,x-o.x),0,d),x,y)<m.size)ex++}const sc=Math.min(md,300)*.5-70*ex-(g.bad[id]?300:0)-dd*.2;if(sc>bs){bs=sc;best=[id%M.cols,id/M.cols|0]}}return best}
+function cSelf(t){const g=G,m=t.m;return pd(trace(g.M,t.x,t.y,t.a,Math.min(g.maxB,3),700).slice(2),t.x,t.y)>=m.size*.7+(m.bulletSize||2.2)+16}
+function claudeStep(t,dt){const g=G,M=g.M,m=t.m,en=g.ts.filter(o=>o!==t&&o.alive&&o.team!==t.team);t.inv=t.inv.filter(k=>k==='盾'||k==='疾'||k==='弹');if(t.ammo<=1&&t.inv.includes('弹'))useSk(t,t.inv.indexOf('弹'));if(!en.length)return drive(t,dt,0,0);
+ let tg=en[0],bd=1e9;for(const o of en){const d=Math.hypot(o.x-t.x,o.y-t.y);if(d<bd){bd=d;tg=o}}
+ if(!t.vis||g.t>t.nl+.08){t.nl=g.t;t.vis=en.filter(o=>{const d=Math.hypot(t.x-o.x,t.y-o.y);return d<650&&pd(trace(M,o.x,o.y,Math.atan2(t.y-o.y,t.x-o.x),0,d),t.x,t.y)<m.size}).map(o=>o.id)}
+ if(!(g.t<t.pt_)){t.pt_=g.t+.03;t.pl=cPlan(t)}const pl=t.pl;
+ if(pl&&pl.danger){if(!t.cc||pl.c[0]!==t.cc[0]||pl.c[1]!==t.cc[1]||pl.c[3]!==t.cc[3]){t.cc=pl.c;t.ct=g.t}drive(t,dt,pl.c[0],pl.c[1]);if(pl.hit&&t.sh<=0){const i=t.inv.indexOf('盾');if(i>=0)useSk(t,i)}if(!t.bo){const i=t.inv.indexOf('疾');if(i>=0)useSk(t,i)}
+  if(!pl.hit&&t.vis.includes(tg.id)&&!t.sd&&t.ammo>(m.refill?0:1)&&g.t>t.rt&&tg.sh<.3&&Math.abs(wr(Math.atan2(tg.y-t.y,tg.x-t.x)-t.a))<.05&&!allyInLine(t,t.a)&&cSelf(t)&&fire(t))t.rt=g.t+1.4+rd()*1.6;return}
+ t.c0=0;t.c1=0;if(t.vis.includes(tg.id)&&!t.sd&&t.ammo>(m.refill?0:1)&&g.t>t.rt&&tg.sh<.3&&bd<650){const tt=bd/Math.max(80,m.bSpeed),px=tg.x+Math.cos(tg.a)*tg.v*tt,py=tg.y+Math.sin(tg.a)*tg.v*tt,pa=Math.atan2(py-t.y,px-t.x),ok=pd(trace(M,t.x,t.y,pa,0,Math.hypot(px-t.x,py-t.y)),px,py)<tg.m.size*.8,a=ok?pa:Math.atan2(tg.y-t.y,tg.x-t.x),df=wr(a-t.a),q=trace(M,t.x,t.y,a,Math.min(g.maxB,3),700);
+  if(pd(q.slice(2),t.x,t.y)>=m.size*.7+(m.bulletSize||2.2)+16){drive(t,dt,0,cl(df*6,-1,1));if(Math.abs(df)<.04&&!allyInLine(t,t.a)&&fire(t))t.rt=g.t+1.4+rd()*1.6;return}}
+ if(!t.sgc||g.t>(t.sg||0)){t.sg=g.t+.9;t.sgc=cSafe(t,en)||cc(t)}const c=cc(t),gc=t.sgc;if(c[0]===gc[0]&&c[1]===gc[1])drive(t,dt,0,0);else{const n=path(t,gc[0],gc[1],(gc[0]+.5)*CS,(gc[1]+.5)*CS);steer(t,n[0],n[1],dt,.85)}}
+function cSelfA(t,a){const g=G,m=t.m;return pd(trace(g.M,t.x,t.y,a,Math.min(g.maxB,3),700).slice(2),t.x,t.y)>=m.size*.7+(m.bulletSize||2.2)+16}
+function cSol(t,tg,bd){const g=G,M=g.M,m=t.m,sp=Math.max(80,m.bSpeed-m.bDecay*.3);
+ if(t.vis.includes(tg.id)){const tt=bd/sp,px=tg.x+Math.cos(tg.a)*tg.v*tt,py=tg.y+Math.sin(tg.a)*tg.v*tt,pa=Math.atan2(py-t.y,px-t.x),a=pd(trace(M,t.x,t.y,pa,0,Math.hypot(px-t.x,py-t.y)),px,py)<tg.m.size*.8?pa:Math.atan2(tg.y-t.y,tg.x-t.x);return cSelfA(t,a)?a:null}
+ if(g.t>(t.sn||0)){t.sn=g.t+.3;const a=fs(M,t.x,t.y,tg.x,tg.y,Math.min(g.maxB,3),tg.m.size*.8);t.sb=a!=null&&cSelfA(t,a)?a:null;t.sbT=g.t+.35}return g.t<(t.sbT||0)?t.sb:null}
+function plusStep(t,dt){const g=G,M=g.M,m=t.m,en=g.ts.filter(o=>o!==t&&o.alive&&o.team!==t.team);t.inv=t.inv.filter(k=>k==='盾'||k==='疾'||k==='弹');if(t.ammo<=1&&t.inv.includes('弹'))useSk(t,t.inv.indexOf('弹'));if(!en.length)return drive(t,dt,0,0);
+ let tg=en[0],bd=1e9;for(const o of en){const d=Math.hypot(o.x-t.x,o.y-t.y);if(d<bd){bd=d;tg=o}}
+ if(!t.vis||g.t>t.nl+.08){t.nl=g.t;t.vis=en.filter(o=>{const d=Math.hypot(t.x-o.x,t.y-o.y);return d<650&&pd(trace(M,o.x,o.y,Math.atan2(t.y-o.y,t.x-o.x),0,d),t.x,t.y)<m.size}).map(o=>o.id)}
+ const near=en.filter(o=>Math.hypot(o.x-t.x,o.y-t.y)<380);let surr=0;if(near.length>=2){const as=near.map(o=>Math.atan2(o.y-t.y,o.x-t.x));let w=0;for(const a of as)for(const b of as)w=Math.max(w,Math.abs(wr(a-b)));surr=near.length>=3||w>1.5}
+ const duel=en.length===1,armed=t.ammo>0||g.bl.some(b=>b.o===t),aggr=armed&&(t.sh>.5||(!surr&&(duel||near.length<=1))),see=t.vis.includes(tg.id);t.aimT=aggr&&see?tg:null;t.aimW=duel?14:8;t.exW=aggr?6:26;
+ const sol=armed&&(see||aggr)?cSol(t,tg,bd):null,tol=Math.max(.045,Math.atan2(tg.m.size*.6,Math.max(bd,40))*.8),rdy=t.ammo>(m.refill||duel?0:1)&&!t.sd&&tg.sh<.3&&g.t>(t.nf||0);
+ const shoot=()=>{if(sol!=null&&rdy&&g.t>t.rt&&Math.abs(wr(sol-t.a))<tol&&!allyInLine(t,t.a)){if(fire(t)){t.rt=g.t+(duel?.15:.5)+rd()*.3;return 1}if(barrels(t).some(([a,x,y])=>push(M,x,y,3)[4]||push(M,(x+t.x)/2,(y+t.y)/2,3)[4]))t.nf=g.t+.8}return 0};
+ if(aggr&&see&&bd<280&&!t.sh&&t.inv.includes('盾'))useSk(t,t.inv.indexOf('盾'));if(aggr&&bd>220&&!t.bo&&t.inv.includes('疾'))useSk(t,t.inv.indexOf('疾'));
+ if(!(g.t<t.pt_)){t.pt_=g.t+.03;t.pl=cPlan(t)}const pl=t.pl;
+ if(pl&&pl.danger){if(pl.hit&&sol!=null&&rdy){const df=wr(sol-t.a);if(Math.abs(df)<.6){drive(t,dt,0,cl(df*8,-1,1));shoot();return}}shoot();if(!t.cc||pl.c[0]!==t.cc[0]||pl.c[1]!==t.cc[1]||pl.c[3]!==t.cc[3]){t.cc=pl.c;t.ct=g.t}drive(t,dt,pl.c[0],pl.c[1]);if(pl.hit&&t.sh<=0){const i=t.inv.indexOf('盾');if(i>=0)useSk(t,i)}if(!t.bo){const i=t.inv.indexOf('疾');if(i>=0)useSk(t,i)}return}
+ if(sol!=null&&rdy&&(aggr||Math.abs(wr(sol-t.a))<.5)){const df=wr(sol-t.a);drive(t,dt,0,cl(df*7,-1,1));shoot();return}
+ if(!surr&&!t.inv.includes('盾')&&t.inv.length<3){const pk=g.pk.filter(p=>p.k==='盾').sort((a,b)=>Math.hypot(a.x-t.x,a.y-t.y)-Math.hypot(b.x-t.x,b.y-t.y))[0];if(pk&&Math.hypot(pk.x-t.x,pk.y-t.y)<520){const n=path(t,cl(pk.x/CS|0,0,M.cols-1),cl(pk.y/CS|0,0,M.rows-1),pk.x,pk.y);steer(t,n[0],n[1],dt,1);return}}
+ if(aggr){if(see&&bd<420){drive(t,dt,0,cl(wr(Math.atan2(tg.y-t.y,tg.x-t.x)-t.a)*6,-1,1));return}const c=cc(tg),n=path(t,c[0],c[1],tg.x,tg.y);steer(t,n[0],n[1],dt,1);return}
+ if(!t.sgc||g.t>(t.sg||0)){t.sg=g.t+.9;t.sgc=cSafe(t,en)||cc(t)}const c=cc(t),gc=t.sgc;if(c[0]===gc[0]&&c[1]===gc[1])drive(t,dt,0,0);else{const n=path(t,gc[0],gc[1],(gc[0]+.5)*CS,(gc[1]+.5)*CS);steer(t,n[0],n[1],dt,.85)}}
+function dfield(M,c0,r0,av){const d=new Int16Array(M.cols*M.rows).fill(-1),q=[r0*M.cols+c0];d[q[0]]=0;for(let i=0;i<q.length;i++){const id=q[i];for(const j of nbs(M,id%M.cols,id/M.cols|0))if(d[j]<0&&!(av&&G.bad[j])){d[j]=d[id]+1;q.push(j)}}return d}
+const cLosP=(x1,y1,x2,y2,r)=>{const d=Math.hypot(x2-x1,y2-y1);return d<1||pd(trace(G.M,x1,y1,Math.atan2(y2-y1,x2-x1),0,d),x2,y2)<r};
+function mInit(g){if(g._mi)return;g._mi=1;const M=g.M,n=M.cols*M.rows,bw=M.R.filter(q=>q.bw),ci=(x,y)=>Math.min(M.rows-1,y/CS|0)*M.cols+Math.min(M.cols-1,x/CS|0);g._bwc=new Float32Array(n).fill(1e9);g._bwx=[];g._tz=new Uint8Array(n);
+ if(bw.length)for(let id=0;id<n;id++){const x=(id%M.cols+.5)*CS,y=((id/M.cols|0)+.5)*CS;for(const q of bw){const d=Math.hypot(Math.max(q.x-x,0,x-q.x-q.w),Math.max(q.y-y,0,y-q.y-q.h));if(d<g._bwc[id])g._bwc[id]=d}if(g._bwc[id]<70)g._bwx.push(id)}
+ for(let i=0;i<n;i++)if(g.sand[i])g._tz[i]=2;for(const l of g.lz)g._tz[ci((l.x1+l.x2)/2,(l.y1+l.y2)/2)]=3;for(const k of g.mines)g._tz[ci(k.x,k.y)]=3;for(const k of g.tnt)g._tz[ci(k.x,k.y)]=3}
+function mpath(t,gc,gr,tx,ty){const g=G;if(g.t>=(t.nm||0)){t.nm=g.t+.2;const c=cc(t),sv=[];for(const id of g._bwx)if(!g.bad[id]){g.bad[id]=1;sv.push(id)}const n=bfs(g.M,c[0],c[1],gc,gr,1)||bfs(g.M,c[0],c[1],gc,gr);for(const id of sv)g.bad[id]=0;t.np=n?[(n[0]+.5)*CS,(n[1]+.5)*CS]:[tx,ty]}return t.np||[tx,ty]}
+function cMargin(t,e,a,d){const g=G,m=t.m,me=t.ammo>0&&!t.sd?Math.max(0,t.last+m.minInt-g.t):1e9,en=e.ammo>0&&!e.sd?Math.max(0,e.last+e.m.minInt-g.t):1e9;return(en+Math.abs(wr(Math.atan2(t.y-e.y,t.x-e.x)-e.a))/3+d/Math.max(80,e.m.bSpeed))-(me+Math.abs(wr(a-t.a))/3+d/Math.max(80,m.bSpeed))}
+function mTnt(t,tg){const g=G;if(!g.tnt.length||t.sd)return null;let best=null,bd=1e9;for(const c of g.tnt){if(c.fuse)continue;const dT=Math.hypot(c.x-tg.x,c.y-tg.y),dm=Math.hypot(c.x-t.x,c.y-t.y);if(dT>95||dm<150||dm>650||dT>=bd)continue;
+  const set=[c];for(let i=0;i<set.length;i++)for(const k of g.tnt)if(!set.includes(k)&&Math.hypot(k.x-set[i].x,k.y-set[i].y)<137)set.push(k);if(set.some(k=>Math.hypot(k.x-t.x,k.y-t.y)<150))continue;
+  const a=Math.atan2(c.y-t.y,c.x-t.x);if(pd(trace(g.M,t.x,t.y,a,0,dm),c.x,c.y)<10&&cSelfA(t,a)){bd=dT;best=a}}return best}
+function mCells(t,en,tg,mode,al){const g=G,M=g.M,m=t.m,W=M.cols,c0=cc(t),dm=dfield(M,c0[0],c0[1],1),ef=en.map(e=>{const c=cc(e);return dfield(M,c[0],c[1],0)}),tc=cc(tg),eAv=dfield(M,tc[0],tc[1],1),ti=en.indexOf(tg);
+ const sc_=(id,d)=>{const mc=id%W,mr=id/W|0,cx=(mc+.5)*CS,cy=(mr+.5)*CS;let s=-1.1*d+(t.mg&&t.mg.id===id?14:0);if(g._bwc[id]<100)s-=(100-g._bwc[id])*1.2;if(g.sand[id])s-=60;for(const c of g.tnt)if(Math.hypot(c.x-cx,c.y-cy)<150){s-=60;break}
+  if(mode==='flee'){let mn=1e9,man=1e9;en.forEach((e,i)=>{const dd=ef[i][id];mn=Math.min(mn,dd<0?60:dd);const ec=cc(e);man=Math.min(man,Math.abs(mc-ec[0])+Math.abs(mr-ec[1]))});s+=3*Math.min(mn,24)+.4*Math.min(man,24);if(d>=mn-2)s-=80;const nb=nbs(M,mc,mr);s+=nb.length>=3?8:nb.length===1?-40:0;let cnt=1;{const seen=new Set([id]);let fr=[id];for(let k=0;k<3;k++){const nx=[];for(const q of fr)for(const j of nbs(M,q%W,q/W|0))if(!seen.has(j)){seen.add(j);nx.push(j)}cnt+=nx.length;fr=nx}}s+=Math.min(cnt,16)*.9-(cnt<9?20:0);const ed=Math.min(mc,mr,W-1-mc,M.rows-1-mr);if(ed===0)s-=34;else if(ed===1)s-=12}
+  else{s+=Math.max(-20,20-Math.abs(Math.hypot(cx-tg.x,cy-tg.y)-230)*.08);if(mode==='attack')s+=Math.abs(wr(Math.atan2(cy-tg.y,cx-tg.x)-tg.a))*12;else if(mode==='flank'&&al)s+=Math.abs(wr(Math.atan2(tg.y-cy,tg.x-cx)-Math.atan2(tg.y-al.y,tg.x-al.x)))*18;
+   else if(mode==='bait'){const f=ef[ti],e1=f[id];if(eAv[id]<0&&e1>=0){s+=35;let cur=id,k=0;while(k++<30){const dc=f[cur];if(dc<=0)break;s+=(g._tz[cur]||0)*8;let nx=-1;for(const j of nbs(M,cur%W,cur/W|0))if(f[j]===dc-1){nx=j;break}if(nx<0)break;cur=nx}}s+=Math.min(e1<0?24:e1,24)*.8}}return s},pre=[];
+ for(let id=0;id<W*M.rows;id++){const d=dm[id];if(d>=0&&d<=14)pre.push([sc_(id,d),id,null])}
+ for(const p of g.ports){const q=g.ports[p.to],ie=cl(p.y/CS|0,0,M.rows-1)*W+cl(p.x/CS|0,0,W-1),io=cl(q.y/CS|0,0,M.rows-1)*W+cl(q.x/CS|0,0,W-1);if(dm[ie]<0||dm[ie]>10)continue;if(en.some(e=>(Math.hypot(e.x-p.x,e.y-p.y)<560&&cLosP(e.x,e.y,p.x,p.y,m.size))||(Math.hypot(e.x-q.x,e.y-q.y)<560&&cLosP(e.x,e.y,q.x,q.y,m.size))))continue;pre.push([sc_(io,dm[ie]+1)+4,io,p])}
+ pre.sort((a,b)=>b[0]-a[0]);let best=null,bs=-1e9;for(const[s0,id,via]of pre.slice(0,6)){const cx=(id%W+.5)*CS,cy=((id/W|0)+.5)*CS;let ex=0;for(const e of en){if(e===tg&&(mode==='attack'||mode==='flank'))continue;if(Math.hypot(e.x-cx,e.y-cy)<650&&cLosP(e.x,e.y,cx,cy,m.size))ex++}const s=s0-(mode==='flee'?16:mode==='bait'?12:14)*ex;if(s>bs){bs=s;best={id,via}}}return best}
+function mApply(t,dt,pl){const g=G;if(!t.cc||pl.c[0]!==t.cc[0]||pl.c[1]!==t.cc[1]||pl.c[3]!==t.cc[3]){t.cc=pl.c;t.ct=g.t}drive(t,dt,pl.c[0],pl.c[1]);if(pl.hit&&t.sh<=0){const i=t.inv.indexOf('盾');if(i>=0)useSk(t,i)}if(!t.bo){const i=t.inv.indexOf('疾');if(i>=0)useSk(t,i)}}
+function maxStep(t,dt){const g=G,M=g.M,m=t.m,en=g.ts.filter(o=>o!==t&&o.alive&&o.team!==t.team);t.inv=t.inv.filter(k=>k==='盾'||k==='疾'||k==='弹');if(t.ammo<=1&&t.inv.includes('弹'))useSk(t,t.inv.indexOf('弹'));if(!en.length)return drive(t,dt,0,0);mInit(g);t.mx=1;
+ let tg=en[0],bd=1e9;for(const o of en){const d=Math.hypot(o.x-t.x,o.y-t.y);if(d<bd){bd=d;tg=o}}
+ if(!t.vis||g.t>t.nl+.08){t.nl=g.t;t.vis=en.filter(o=>{const d=Math.hypot(t.x-o.x,t.y-o.y);return d<650&&pd(trace(M,o.x,o.y,Math.atan2(t.y-o.y,t.x-o.x),0,d),t.x,t.y)<m.size}).map(o=>o.id)}
+ const near=en.filter(o=>Math.hypot(o.x-t.x,o.y-t.y)<380);let surr=0;if(near.length>=2){const as=near.map(o=>Math.atan2(o.y-t.y,o.x-t.x));let w=0;for(const a of as)for(const b of as)w=Math.max(w,Math.abs(wr(a-b)));surr=near.length>=3||w>1.5}
+ let dis=null;for(const e of en){for(const a of g.ts)if(a!==t&&a.alive&&a.team===t.team){const d1=Math.hypot(a.x-e.x,a.y-e.y);if(d1<420&&d1<Math.hypot(t.x-e.x,t.y-e.y)*.9&&Math.abs(wr(Math.atan2(a.y-e.y,a.x-e.x)-e.a))<.45){dis={e,a};break}}if(dis)break}
+ const tgt=dis?dis.e:tg,bt=Math.hypot(tgt.x-t.x,tgt.y-t.y),duel=en.length===1,armed=t.ammo>0||g.bl.some(b=>b.o===t),seeT=t.vis.includes(tgt.id),sol=armed&&(seeT||duel||dis)?cSol(t,tgt,bt):null,ang0=Math.atan2(tgt.y-t.y,tgt.x-t.x),mg=armed?cMargin(t,tgt,sol!=null?sol:ang0,bt):-9;
+ const tol=Math.max(.045,Math.atan2(tgt.m.size*.6,Math.max(bt,40))*.8),rdy=t.ammo>(m.refill||duel?0:1)&&!t.sd&&tgt.sh<.3&&g.t>(t.nf||0);
+ const shoot=()=>{if(sol!=null&&rdy&&g.t>t.rt&&Math.abs(wr(sol-t.a))<tol&&!allyInLine(t,t.a)){if(fire(t)){t.rt=g.t+(duel?.15:.5)+rd()*.3;return 1}if(barrels(t).some(([a,x,y])=>push(M,x,y,3)[4]||push(M,(x+t.x)/2,(y+t.y)/2,3)[4]))t.nf=g.t+.8}return 0};
+ const strike=sol!=null&&rdy&&(mg>.2||(duel&&mg>-.15)||tgt.sd),eta=bt*1.3/(m.maxSpeed*.8)+.6;if(g.t>(t.tnT||0)){t.tnT=g.t+.15;t.tnA=armed&&rdy?mTnt(t,tgt):null}
+ t.aimT=seeT&&(strike||(armed&&mg>-.1))?tgt:null;t.aimW=duel?14:8;t.exW=t.aimT?6:26;const rush=t.sh>.6&&armed&&near.length<=2&&tgt.sh<.3&&eta<t.sh-.2;
+ if(!(g.t<t.pt_)){t.pt_=g.t+.03;t.pl=rush?null:cPlan(t)}const pl=t.pl,real=pl&&pl.danger&&pl.real;
+ if(!t.sh&&t.inv.includes('盾')&&armed&&rdy&&near.length<=1+(dis?1:0)&&eta<3.4&&(duel||dis||mg>0)&&!surr)useSk(t,t.inv.indexOf('盾'));
+ if(rush){if(sol!=null){const df=wr(sol-t.a);drive(t,dt,bt>160&&Math.abs(df)<1?1:0,cl(df*7,-1,1));shoot();return}const c=cc(tgt),n=mpath(t,c[0],c[1],tgt.x,tgt.y);steer(t,n[0],n[1],dt,1);return}
+ if(real){if(pl.hit&&sol!=null&&rdy){const df=wr(sol-t.a);if(Math.abs(df)<.6){drive(t,dt,0,cl(df*8,-1,1));shoot();return}}shoot();mApply(t,dt,pl);return}
+ if(strike){const df=wr(sol-t.a);drive(t,dt,bt>260&&Math.abs(df)<.3?.5:0,cl(df*7,-1,1));shoot();return}
+ if(t.tnA!=null&&rdy){const df=wr(t.tnA-t.a);drive(t,dt,0,cl(df*7,-1,1));if(Math.abs(df)<.05&&fire(t))t.rt=g.t+.4;return}
+ if(pl&&pl.danger){shoot();mApply(t,dt,pl);return}
+ if(!surr&&!t.inv.includes('盾')&&t.inv.length<3){const pk=g.pk.filter(p=>p.k==='盾').sort((a,b)=>Math.hypot(a.x-t.x,a.y-t.y)-Math.hypot(b.x-t.x,b.y-t.y))[0];if(pk&&Math.hypot(pk.x-t.x,pk.y-t.y)<520){const n=mpath(t,cl(pk.x/CS|0,0,M.cols-1),cl(pk.y/CS|0,0,M.rows-1),pk.x,pk.y);steer(t,n[0],n[1],dt,1);return}}
+ let mode='bait';if(!armed||surr||(seeT&&mg<-.5)||(seeT&&mg<-.25&&!duel))mode='flee';else if(dis)mode='flank';else if(duel||near.length<=1)mode=(mg>-.1&&rdy)?'attack':'bait';
+ if(mode==='bait'){if(t.bm==null)t.bm=g.t;if(g.t-t.bm>8&&(duel||near.length<=1)&&armed&&mg>-.5)mode='attack'}else t.bm=null;
+ if(!t.mg||t.mg.mode!==mode||g.t>=(t.mgt||0)){t.mgt=g.t+(mode==='flee'&&!t.vis.length&&bd>300?1.2:.45);const r=mCells(t,en,tgt,mode,dis&&dis.a);if(r)t.mg={...r,mode}}
+ const mc=t.mg;if(!mc){drive(t,dt,0,0);return}const fin=[mc.id%M.cols,mc.id/M.cols|0],c=cc(t);t.exW=mode==='flee'?26:8;
+ if(c[0]===fin[0]&&c[1]===fin[1]){t.goalP=null;let a=ang0;if(!seeT){if(g.t>(t.lt||0)){t.lt=g.t+.4;const ec=cc(tgt),f=dfield(M,ec[0],ec[1],0);let bj=-1,bv=1e9;for(const j of nbs(M,c[0],c[1]))if(f[j]>=0&&f[j]<bv){bv=f[j];bj=j}t.la=bj>=0?Math.atan2(((bj/M.cols|0)+.5)*CS-t.y,(bj%M.cols+.5)*CS-t.x):ang0}a=t.la}drive(t,dt,0,cl(wr(a-t.a)*5,-1,1));return}
+ const dest=mc.via?[mc.via.x,mc.via.y]:[(fin[0]+.5)*CS,(fin[1]+.5)*CS],n=mpath(t,dest[0]/CS|0,dest[1]/CS|0,dest[0],dest[1]);t.goalP=null;steer(t,n[0],n[1],dt,1)}
+
+/* ---------- 特殊地形 ---------- */
+const TN=[['portal','传送门'],['mine','地雷战'],['laser','脉冲电网'],['bounce','弹力墙'],['tnt','炸药带'],['sand','流沙地']],DN=['关闭','低密度','中密度','高密度'],PC=['#1e6fe0','#e69500','#8e44ad','#2a9d3a'];
+const lzs=(l,t)=>{const u=(t+l.ph)%l.cyc;return u>l.cyc-1.4?2:u>l.cyc-2.1?1:0};
+function mkTerr(M,fr,cf){const{cols,rows}=M,bad=new Uint8Array(cols*rows),sand=new Uint8Array(cols*rows),occ=new Set(),ok=new Set(fr),T={bad,sand,mines:[],tnt:[],lz:[],ports:[]},lv=k=>(cf&&cf[k])||0,
+ zone=()=>{const w=Math.max(3,Math.round(cols*(.5+rd()*.25))),h=Math.max(3,Math.round(rows*(.5+rd()*.25)));return{x:rd()*(cols-w+1)|0,y:rd()*(rows-h+1)|0,w,h}},
+ cells=z=>{const o=[];for(let r=z.y;r<z.y+z.h;r++)for(let c=z.x;c<z.x+z.w;c++)o.push(r*cols+c);return o},
+ pick=(z,k)=>{const a=cells(z).filter(i=>ok.has(i)&&!occ.has(i));for(let i=a.length-1;i>0;i--){const j=rd()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,k)},
+ use=i=>{occ.add(i);bad[i]=1;return[(i%cols+.5)*CS,((i/cols|0)+.5)*CS]};
+ if(lv('sand')){const z=zone(),p=[.3,.55,.85][lv('sand')-1];for(const i of cells(z))if(ok.has(i)&&rd()<p){sand[i]=1;bad[i]=1}}
+ if(lv('portal')){const z=zone(),k=lv('portal'),ids=pick(z,k*2),h=ids.length>>1;ids.length=h*2;ids.forEach((id,i)=>{const[x,y]=use(id);T.ports.push({x,y,to:(i+h)%(2*h),col:PC[i%h%4]})})}
+ if(lv('mine')){const z=zone();for(const id of pick(z,Math.ceil(z.w*z.h*[.04,.08,.14][lv('mine')-1]))){const[x,y]=use(id);T.mines.push({x,y,arm:0,own:null})}}
+ if(lv('laser')){const z=zone();for(const id of pick(z,Math.ceil(z.w*z.h*[.05,.1,.16][lv('laser')-1]))){const[x,y]=use(id),h=rd()<.5,d=CS/2-3;T.lz.push({x1:h?x-d:x,y1:h?y:y-d,x2:h?x+d:x,y2:h?y:y+d,cyc:3.6+rd()*1.6,ph:rd()*5})}}
+ if(lv('tnt')){const z=zone();let nb=Math.max(1,Math.round(z.w*z.h/45*[.7,1.4,2.4][lv('tnt')-1]));
+  while(nb--){const s0=pick(z,1)[0];if(s0==null)break;const hz=rd()<.5,len=3+(rd()*4|0);let c=s0%cols,r=s0/cols|0;
+   for(let k=0;k<len;k++){const id=r*cols+c;if(!ok.has(id)||occ.has(id)||c<z.x||c>=z.x+z.w||r<z.y||r>=z.y+z.h)break;const[x,y]=use(id);T.tnt.push({x,y,fuse:0});if(hz){if(M.V[r][c+1])break;c++}else{if(M.H[r+1][c])break;r++}}}}
+ if(lv('bounce')){const z=zone(),p=[.3,.55,.85][lv('bounce')-1];for(const q of M.R){const cx=q.x+q.w/2,cy=q.y+q.h/2;if(cx<2||cy<2||cx>cols*CS-2||cy>rows*CS-2)continue;const c=cl(cx/CS|0,0,cols-1),r=cl(cy/CS|0,0,rows-1);if(c>=z.x&&c<z.x+z.w&&r>=z.y&&r<z.y+z.h&&rd()<p)q.bw=1}}
+ return T}
+function boom(x,y,R,src){const g=G;g.fx.push({x,y,r:R,t:g.t,c:'#e5531e'});for(const t of g.ts)if(t.alive&&t.sh<=0&&Math.hypot(t.x-x,t.y-y)<R+t.m.size*.4){t.alive=0;t.deathTime=g.t;if(src&&src.team!==t.team)src.kills++}for(const c of g.tnt)if(!c.fuse&&Math.hypot(c.x-x,c.y-y)<R*1.15+10){c.fuse=g.t+.12;c.src=src}for(const m of g.mines)if(!m.d&&m.det==null&&Math.hypot(m.x-x,m.y-y)<R){m.det=g.t+.15;m.src=src}}
+function portal(o,r){if(!G.ports.length||(o.pcd||0)>G.t)return;for(const p of G.ports)if(Math.hypot(p.x-o.x,p.y-o.y)<r){const q=G.ports[p.to];o.x=q.x;o.y=q.y;o.pcd=G.t+(o.vol?.3:1);G.fx.push({x:p.x,y:p.y,r:24,t:G.t,c:p.col},{x:q.x,y:q.y,r:24,t:G.t,c:p.col});if(o.vol){o.x+=o.dx*16;o.y+=o.dy*16}return}}
+function lzGuard(t){const r=t.m.size*.5;for(const l of G.lz){if(!lzs(l,G.t))continue;if(dseg(t.x,t.y,l.x1,l.y1,l.x2,l.y2)<r+9){const dx=l.x2-l.x1,dy=l.y2-l.y1,L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,sg=((t.x-l.x1)*nx+(t.y-l.y1)*ny)>=0?1:-1;return[t.x+nx*sg*40,t.y+ny*sg*40,1]}if(dseg(t.x+Math.cos(t.a)*28,t.y+Math.sin(t.a)*28,l.x1,l.y1,l.x2,l.y2)<r+10)return[0,0,0]}return null}
+function tntAim(t,tg){if(t.ai<3||!G.tnt.length||G.tnt.some(k=>Math.hypot(k.x-t.x,k.y-t.y)<135))return null;let best=null,bd=1e9;for(const c of G.tnt){if(c.fuse)continue;const dt_=Math.hypot(c.x-tg.x,c.y-tg.y),dm=Math.hypot(c.x-t.x,c.y-t.y);if(dt_<85&&dm<600&&dt_<bd){const a=Math.atan2(c.y-t.y,c.x-t.x);if(pd(trace(G.M,t.x,t.y,a,0,dm),c.x,c.y)<8){bd=dt_;best=a}}}return best}
+function portalGoal(t,tg){if((t.pcd||0)>G.t)return null;let b=null,bv=Math.hypot(tg.x-t.x,tg.y-t.y)*.6;for(const p of G.ports){const q=G.ports[p.to],v=Math.hypot(p.x-t.x,p.y-t.y)+Math.hypot(q.x-tg.x,q.y-tg.y);if(v<bv){bv=v;b=[p.x/CS|0,p.y/CS|0]}}return b}
+
+/* ---------- 主循环 ---------- */
+function cam(dt){const M=G.M,mw=M.cols*CS,mh=M.rows*CS,cw=cv.width,ch=cv.height,P=G.watching?(G.ts.find(t=>t.alive&&t.team===G.ts[0].team)||G.ts.find(t=>t.alive)||G.ts[0]):G.ts[0];
+ if(!S.view||S.view*CS>=mw){G.sc=Math.min(cw/mw,ch/mh);G.cx=mw/2;G.cy=mh/2;G.full=1;return}
+ G.full=0;G.sc=cw/(S.view*CS);const vw=cw/G.sc,vh=ch/G.sc;G.ct-=dt;const sx=(P.x-G.cx)*G.sc+cw/2,sy=(P.y-G.cy)*G.sc+ch/2;
+ if(S.cm==='follow'||G.ct<=0||sx<cw*.1||sx>cw*.9||sy<ch*.1||sy>ch*.9){G.cx=P.x;G.cy=P.y;G.ct=S.vs}
+ G.cx=vw>=mw?mw/2:cl(G.cx,vw/2,mw-vw/2);G.cy=vh>=mh?mh/2:cl(G.cy,vh/2,mh-vh/2)}
+function update(dt){const g=G,P=g.ts[0];if(g.over||g.playerChoice&&!g.watching)return;g.t+=dt;
+ for(const t of g.ts){if(!t.alive)continue;t.sd=g.sand[Math.min(g.M.rows-1,t.y/CS|0)*g.M.cols+Math.min(g.M.cols-1,t.x/CS|0)];t.sh=Math.max(0,t.sh-dt);t.bo=Math.max(0,t.bo-dt);if(t.ovT>0&&(t.ovT-=dt)<=0)t.ov=null;t.isP?pStep(t,dt):aiStep(t,dt);portal(t,11)}
+ for(const b of g.bl){b.age+=dt;const n=Math.ceil(b.s*dt/2),st=b.s*dt/n;
+  for(let i=0;i<n&&!b.dead;i++){b.x+=b.dx*st;b.y+=b.dy*st;portal(b,10);for(const c of g.tnt)if(!c.fuse&&Math.hypot(c.x-b.x,c.y-b.y)<9+(b.r||2)){c.fuse=g.t;c.src=b.o;b.dead=1}const p=push(g.M,b.x,b.y,3);
+   if(p[4]){b.x=p[0];b.y=p[1];const k=b.dx*p[2]+b.dy*p[3];if(k<0){b.dx-=2*k*p[2];b.dy-=2*k*p[3]}if(p[5]&&k<0&&(b.gen||0)<3&&g.bl.length<150){const a=Math.atan2(b.dy,b.dx),s2=Math.min(700,b.s*1.25);b.vol.n++;g.bl.push({...b,dx:Math.cos(a+.35),dy:Math.sin(a+.35),s:s2,b:0,gen:(b.gen||0)+1});b.dx=Math.cos(a-.35);b.dy=Math.sin(a-.35);b.s=s2;b.b=0;b.gen=(b.gen||0)+1}else if(++b.b>g.maxB)b.dead=1}
+   for(const t of g.ts)if(t.alive&&!b.dead&&(t!==b.o||b.age>.12||b.b>0)&&Math.hypot(t.x-b.x,t.y-b.y)<t.m.size*.7+(b.r||2)){b.dead=1;if(t.sh<=0){t.alive=0;t.deathTime=g.t;if(b.o&&b.o.team!==t.team){b.o.kills++;b.o.lastKill=t.id}}}}
+  b.s-=b.dec*dt;if(b.s<40||b.age>20)b.dead=1;if(b.dead){b.vol.n--;if(b.vol.n<=0&&b.o.m.refill)b.o.ammo=Math.min(b.o.m.ammo,b.o.ammo+1)}}
+ g.bl=g.bl.filter(b=>!b.dead);
+ for(const m of g.mines){if(m.d)continue;if(m.det!=null){if(g.t>=m.det){m.d=1;boom(m.x,m.y,60,m.src)}continue}if(g.t>=m.arm)for(const t of g.ts)if(t.alive&&Math.hypot(t.x-m.x,t.y-m.y)<t.m.size*.6+6){m.d=1;boom(m.x,m.y,60,m.own);break}}
+ g.mines=g.mines.filter(m=>!m.d);for(const c of g.tnt)if(c.fuse&&!c.d&&g.t>=c.fuse){c.d=1;boom(c.x,c.y,110,c.src)}g.tnt=g.tnt.filter(c=>!c.d);
+ for(const l of g.lz)if(lzs(l,g.t)===2)for(const t of g.ts)if(t.alive&&t.sh<=0&&dseg(t.x,t.y,l.x1,l.y1,l.x2,l.y2)<t.m.size*.5+2){t.alive=0;t.deathTime=g.t}
+ g.fx=g.fx.filter(f=>g.t-f.t<.5);g.pt-=dt;if(g.pt<=0){g.pt=6;if(g.pk.length<4){const id=g.fr[rd()*g.fr.length|0];g.pk.push({x:(id%g.M.cols+.5)*CS,y:((id/g.M.cols|0)+.5)*CS,k:(a=>a[rd()*a.length|0])(g.hasMine?[...SK,'雷']:SK)})}}
+ for(const t of g.ts)if(t.alive&&t.inv.length<3)for(const p of g.pk)if(!p.d&&t.inv.length<3&&Math.hypot(p.x-t.x,p.y-t.y)<t.m.size+8){t.inv.push(p.k);p.d=1}g.pk=g.pk.filter(p=>!p.d);
+ if(!g.over){const pTeamAlive=g.ts.some(t=>t.alive&&t.team===P.team),enemyAlive=g.ts.some(t=>t.alive&&t.team!==P.team),aliveTeams=[...new Set(g.ts.filter(t=>t.alive).map(t=>t.team))];
+  if(CG){if(!pTeamAlive){g.over=1;g.msg=facName(P.team)+'全军覆没';showResult()}else if(!enemyAlive){g.over=1;g.msg=facName(P.team)+'获胜';showResult()}else if(!P.alive&&!g.watching&&!g.playerChoice){g.playerChoice=1;showDeathChoice()}}
+  else{if(!P.alive&&!g.watching&&!g.playerChoice){g.playerChoice=1;showDeathChoice()}if(g.watching||g.mode==='spectator'){if(aliveTeams.length<=1){g.over=1;g.msg=aliveTeams.length?(facName(aliveTeams[0])+' 获胜'):'全员淘汰 · 平局';showResult()}}else if(aliveTeams.length<=1){g.over=1;g.msg=aliveTeams.length?(facName(aliveTeams[0])+'获胜'):'全员淘汰 · 平局';showResult()}}}}
+
+function draw(){const g=G,M=g.M,c=cv.getContext('2d'),cw=cv.width,ch=cv.height,P=g.ts[0];
+ c.setTransform(1,0,0,1,0,0);c.fillStyle='#c8c8c8';c.fillRect(0,0,cw,ch);c.setTransform(g.sc,0,0,g.sc,cw/2-g.cx*g.sc,ch/2-g.cy*g.sc);
+ c.fillStyle='#fff';c.fillRect(0,0,M.cols*CS,M.rows*CS);for(let i=0;i<g.sand.length;i++)if(g.sand[i]){const x=i%M.cols*CS,y=(i/M.cols|0)*CS;c.fillStyle='#f1e6c2';c.fillRect(x,y,CS,CS);c.fillStyle='#cbb47a';for(let k=0;k<6;k++)c.fillRect(x+(i*7+k*19)%44+2,y+(i*13+k*23)%44+2,2,2)}for(const q of M.R){c.fillStyle=q.bw?'#0a9':'#000';c.fillRect(q.x,q.y,q.w,q.h)}
+ c.textAlign='center';c.textBaseline='middle';c.font='bold 13px sans-serif';
+ for(const p of g.pk){c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=2;c.beginPath();c.rect(p.x-9,p.y-9,18,18);c.fill();c.stroke();c.fillStyle='#000';c.fillText(p.k,p.x,p.y+1)}
+ for(const p of g.ports){c.strokeStyle=p.col;c.lineWidth=3;c.beginPath();c.arc(p.x,p.y,13,0,6.3);c.stroke();c.lineWidth=1.5;c.beginPath();c.arc(p.x,p.y,7,0,6.3);c.stroke()}
+ for(const m of g.mines){const ar=g.t>=m.arm;c.fillStyle=ar?'#555':'#bbb';c.beginPath();c.arc(m.x,m.y,6,0,6.3);c.fill();c.fillStyle=ar?'#e22':'#fff';c.beginPath();c.arc(m.x,m.y,2,0,6.3);c.fill()}
+ for(const k of g.tnt){c.fillStyle=k.fuse?'#fc0':'#e8541e';c.fillRect(k.x-8,k.y-8,16,16);c.strokeStyle='#000';c.lineWidth=1.5;c.strokeRect(k.x-8,k.y-8,16,16);c.fillStyle='#000';c.font='bold 8px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('TNT',k.x,k.y+1)}
+ for(const l of g.lz){const s=lzs(l,g.t);c.fillStyle='#000';for(const[x,y]of[[l.x1,l.y1],[l.x2,l.y2]]){c.beginPath();c.arc(x,y,3,0,6.3);c.fill()}if(s){c.strokeStyle=s===2?'#e0a':'rgba(220,0,170,.45)';c.lineWidth=s===2?4:1.5;c.setLineDash(s===2?[]:[4,4]);c.beginPath();c.moveTo(l.x1,l.y1);c.lineTo(l.x2,l.y2);c.stroke();c.setLineDash([])}}
+ if(P.alive&&(CG?cpV('aim'):1)){c.setLineDash([6,6]);c.strokeStyle=P.col;c.globalAlpha=.75;c.lineWidth=1.5;for(const[a,x,y]of barrels(P)){const pt=trace(M,x,y,a,CG?cpV('aim'):S.ab,1200);c.beginPath();c.moveTo(pt[0],pt[1]);for(let i=2;i<pt.length;i+=2)c.lineTo(pt[i],pt[i+1]);c.stroke()}c.setLineDash([]);c.globalAlpha=1}
+ for(const t of g.ts){if(!t.alive)continue;const s=t.m.size;c.save();c.translate(t.x,t.y);c.rotate(t.a);c.fillStyle=t.col;c.strokeStyle='#000';c.lineWidth=1.5;c.fillRect(-s*.6,-s*.5,s*1.2,s);c.strokeRect(-s*.6,-s*.5,s*1.2,s);c.restore();
+  c.lineWidth=3;for(const[a,x,y]of barrels(t)){c.beginPath();c.moveTo(t.x,t.y);c.lineTo(x,y);c.stroke()}if(t.sh>0){c.strokeStyle='#0bc';c.lineWidth=2;c.beginPath();c.arc(t.x,t.y,s*.95,0,6.3);c.stroke()}
+  c.font='bold 10px sans-serif';c.textAlign='center';c.textBaseline='alphabetic';const lb=t.name+' · '+facName(t.team);c.lineWidth=3;c.strokeStyle='#fff';c.strokeText(lb,t.x,t.y-s-6);c.fillStyle=t.col;c.fillText(lb,t.x,t.y-s-6)}
+ c.lineWidth=1;c.strokeStyle='#000';for(const b of g.bl){c.fillStyle=b.o.col;c.beginPath();c.arc(b.x,b.y,b.r||2.2,0,6.3);c.fill();c.stroke()}
+ for(const f of g.fx){const u=(g.t-f.t)/.5;c.strokeStyle=f.c||'#e5531e';c.globalAlpha=Math.max(0,1-u);c.lineWidth=3;c.beginPath();c.arc(f.x,f.y,f.r*(.3+.7*u),0,6.3);c.stroke();c.globalAlpha=1}
+ c.setTransform(1,0,0,1,0,0);c.fillStyle='rgba(255,255,255,.88)';c.fillRect(6,6,430,52);c.fillStyle='#000';c.font='14px sans-serif';c.textAlign='left';c.textBaseline='top';
+ c.fillText(`${CG?'第'+(CG.lv+1)+'关 ':''}弹药 ${P.ammo}/${P.m.ammo}　存活 ${g.ts.filter(t=>t.alive).length}/${g.ts.length}　击杀 ${P.kills}　${facName(P.team)}`,12,12);
+ if(g.watching)c.fillText(`观战模式 · [T]倍速:${g.spd||1}x　[Esc]退出`,12,33);else c.fillText('技能：'+(P.inv.map((k,i)=>`[${kn(S.keys[i])}]${k}`).join('  ')||'无')+(P.ov?`　${BR[P.ov]} ${P.ovT.toFixed(0)}s`:''),12,33);
+ if((CG?cpV('mm')>0:S.mm)&&!g.full){const mz=CG&&cpV('mm')>=3?1.6:1,k=Math.min(110*mz/(M.cols*CS),80*mz/(M.rows*CS)),w=M.cols*CS*k,h=M.rows*CS*k,x0=10,y0=ch-h-10,vw=cw/g.sc*k,vh=ch/g.sc*k;
+  c.fillStyle='rgba(255,255,255,.9)';c.fillRect(x0,y0,w,h);c.strokeStyle='#000';c.strokeRect(x0,y0,w,h);c.strokeStyle='#999';c.strokeRect(x0+g.cx*k-vw/2,y0+g.cy*k-vh/2,vw,vh);
+  for(const t of g.ts)if(t.alive&&(t.isP||t.team===P.team||!CG||cpV('mm')>=2)){c.fillStyle=t.isP?'#1e6fe0':t.team===P.team?'#2a9d3a':'#d83a34';c.beginPath();c.arc(x0+t.x*k,y0+t.y*k,t.isP?2.8:2,0,6.3);c.fill()}}
+ if(g.msg){c.fillStyle='rgba(255,255,255,.85)';c.fillRect(cw/2-220,ch/2-50,440,100);c.fillStyle='#000';c.textAlign='center';c.textBaseline='middle';c.font='bold 28px sans-serif';c.fillText(g.msg,cw/2,ch/2-12);c.font='15px sans-serif';c.fillText('结算面板已显示',cw/2,ch/2+26)}}
+function hideOverlay(){const o=$('#overlay');if(o)o.style.display='none'}
+function showOverlay(html){$('#overlayContent').innerHTML=html;$('#overlay').style.display='flex'}
+function showDeathChoice(){const hasAlly=G&&G.ts.some(t=>t.alive&&t.team===G.ts[0].team);
+ if(CG&&hasAlly)showOverlay('<h2>战车已被击毁</h2><p>友方阵营仍在战斗！只要友军最终存活并击败所有敌人，同样视为本关胜利。</p><button onclick="beginSpectating()">继续观战（等待友军结果）</button><button onclick="finishNow()">放弃本局</button>');
+ else showOverlay('<h2>坦克已被击毁</h2><p>你可以继续观看 AI 对战，直到场上只剩一个阵营；也可以立即结束本局。</p><button onclick="beginSpectating()">看海模式</button><button onclick="finishNow()">结束本局</button>')}
+function beginSpectating(){if(!G)return;G.watching=1;G.playerChoice=0;G.spd=1;hideOverlay()}
+function finishNow(){if(!G)return;G.over=1;G.msg='本局已结束';showResult()}
+function showResult(){if(!G||G.resultShown)return;G.resultShown=1;if(CG)return showCpResult();const P=G.ts[0],rank=G.ts.filter(t=>t.team!==P.team&&t.alive).length?G.ts.filter(t=>t.alive).length+1:1,minutes=Math.max(0,G.t)/60,rankBonus=rank===1?150:rank<=3?90:40,avgAi=Q.ais.reduce((sum,a)=>sum+a.lv,0)/Math.max(1,Q.ais.length),diffIndex=Math.max(1,Math.min(5,Math.round((avgAi+Q.md)/2))),diffMul=[.7,.85,1,1.2,1.45][diffIndex-1]||1,score=Math.round((100+20*minutes+80*P.kills+rankBonus)*diffMul),aliveTeams=new Set(G.ts.filter(t=>t.alive).map(t=>t.team)).size;
+ showOverlay('<h2>本局结算</h2><p><b>'+esc(G.msg||'对局结束')+'</b></p><p>击杀对手：'+P.kills+'　存活时间：'+minutes.toFixed(1)+' 分钟</p><p>存活坦克：'+G.ts.filter(t=>t.alive).length+'/'+G.ts.length+'　剩余阵营：'+aliveTeams+'</p><p>难度系数：'+diffMul.toFixed(2)+'　名次奖励：'+rankBonus+'</p><h2>最终得分：'+score+'</h2><button onclick="start()">再来一局</button><button onclick="go(\'menu\')">返回菜单</button>')}
+function start(){cancelAnimationFrame(raf);hideOverlay();if(CG)RN=mulb(Q.seed);const z=MS[Q.size],M=mkMap(z[0],z[1],Q.type,Q.md);
+ let fr=[];{const seen=new Uint8Array(M.cols*M.rows);for(let i=0;i<M.cols*M.rows;i++)if(!seen[i]){const comp=reach(M,i%M.cols,i/M.cols|0);for(const id of comp)seen[id]=1;if(comp.length>fr.length)fr=comp}}
+ const TR=mkTerr(M,fr,Q.tr),pTeam=Q.playerTeam+1,teamOf=i=>i?(Q.ais[i-1].team||((i%Q.teams)+1)):pTeam;
+ const nearHaz=id=>{const x=(id%M.cols+.5)*CS,y=((id/M.cols|0)+.5)*CS;for(const l of TR.lz)if(dseg(x,y,l.x1,l.y1,l.x2,l.y2)<CS*.6)return 1;for(const c of TR.tnt)if(Math.hypot(x-c.x,y-c.y)<120)return 1;return 0};
+ const hasDirectLos=(c1,c2)=>{const x1=(c1[0]+.5)*CS,y1=(c1[1]+.5)*CS,x2=(c2[0]+.5)*CS,y2=(c2[1]+.5)*CS,d=Math.hypot(x2-x1,y2-y1);return d<CS*1.1||pd(trace(M,x1,y1,Math.atan2(y2-y1,x2-x1),0,d),x2,y2)<18};
+ const pts=new Array(Q.n+1),used=new Set(),pool1=fr.filter(id=>!TR.bad[id]&&!nearHaz(id)),pool2=fr.filter(id=>!TR.bad[id]),order=[];
+ for(let i=0;i<=Q.n;i++)if(teamOf(i)===pTeam)order.push(i);for(let i=0;i<=Q.n;i++)if(teamOf(i)!==pTeam)order.push(i);
+ const placedFriends=[];
+ for(const idx of order){const isEnemy=teamOf(idx)!==pTeam;let cands=pool1.filter(id=>!used.has(id));if(!cands.length)cands=pool2.filter(id=>!used.has(id));if(!cands.length)cands=fr.filter(id=>!used.has(id));if(!cands.length)cands=fr;
+  const sample=cands.length<=70?[...cands]:Array.from({length:70},()=>cands[rd()*cands.length|0]);let best=null,bestScore=-1e12;
+  for(const id of sample){const c=[id%M.cols,id/M.cols|0];let minAll=1e9,minFr=1e9,losHit=0;
+   for(let j=0;j<pts.length;j++)if(pts[j]){const d=Math.hypot(c[0]-pts[j][0],c[1]-pts[j][1]);if(d<minAll)minAll=d}
+   for(const f of placedFriends){const d=Math.hypot(c[0]-f[0],c[1]-f[1]);if(d<minFr)minFr=d;if(isEnemy&&hasDirectLos(c,f))losHit=1}
+   if(minAll===1e9)minAll=1;const sc=(isEnemy?(losHit?-10000:0)+(minFr<2.6?-2000:0)+minFr*1.2:0)+minAll;if(sc>bestScore){bestScore=sc;best=c}}
+  const chosen=best||[fr[0]%M.cols,fr[0]/M.cols|0];pts[idx]=chosen;used.add(chosen[1]*M.cols+chosen[0]);if(!isEnemy)placedFriends.push(chosen)}
+ for(let i=1;i<=Q.n;i++){if(teamOf(i)===pTeam)continue;for(const f of placedFriends){if(hasDirectLos(pts[i],f)){
+   const mx=((pts[i][0]+f[0])/2+.5)*CS,my=((pts[i][1]+f[1])/2+.5)*CS,dx=Math.abs(pts[i][0]-f[0]),dy=Math.abs(pts[i][1]-f[1]);
+   const wx=dx>=dy?cl(Math.round(mx/CS)*CS-T/2,CS,M.cols*CS-CS):cl(Math.floor(mx/CS)*CS-T/2,CS,M.cols*CS-CS),wy=dx>=dy?cl(Math.floor(my/CS)*CS-T/2,CS,M.rows*CS-CS):cl(Math.round(my/CS)*CS-T/2,CS,M.rows*CS-CS);
+   const ww=dx>=dy?T:CS+T,wh=dx>=dy?CS+T:T;if(!pts.some(p=>p&&Math.hypot((p[0]+.5)*CS-(wx+ww/2),(p[1]+.5)*CS-(wy+wh/2))<CS*.55))M.add(wx,wy,ww,wh)}}}
+ const aiTitle=ai=>ai>=10?'Claude Max':ai>=9?'Claude+':ai>=8?'Claude':ai>=7?'DeepSeek':ai>=6?'Gemini':`AI${ai}`;
+ const ts=pts.map((c,i)=>{const cfg=i?Q.ais[i-1]:null,ai=i?cfg.lv:0,tm=teamOf(i),m=gm(i?cfg.m:Q.pm),p=AP[ai-1]||{s:1,e:0},nm=i?(tm===pTeam?`友军(${aiTitle(ai)})`:aiTitle(ai)):'玩家';
+  return{id:i,name:nm,x:(c[0]+.5)*CS,y:(c[1]+.5)*CS,a:rd()*6.28,v:0,m,col:i&&tm===pTeam?'#2a9d3a':COL[i%COL.length],alive:1,ammo:m.ammo,shots:[],last:-9,inv:[],sh:0,bo:0,ov:null,ovT:0,ai,isP:!i,team:tm,sf:i?p.s:1,nk:0,nm:0,nb:rd(),nl:0,los:0,err:(rd()-.5)*2*p.e,rt:1,dodgeT:0,np:null,bs:null,bsT:0,wg:null,wt:0,kills:0,deathTime:null,targetId:null}});
+ G={M,ts,bl:[],pk:[],fr,bad:TR.bad,sand:TR.sand,mines:TR.mines,tnt:TR.tnt,lz:TR.lz,ports:TR.ports,fx:[],hasMine:!!Q.tr.mine,t:0,maxB:Q.mb,ct:0,cx:ts[0].x,cy:ts[0].y,sc:1,as:CG?cpAs():S.am,pt:3,msg:'',over:0,mode:Q.mode,startedAt:performance.now(),watching:Q.mode==='spectator',playerChoice:0,spd:1};
+ RN=Math.random;if(G.watching){G.ts[0].alive=0;G.ts[0].deathTime=0;}
+ cv.width=innerWidth;cv.height=innerHeight;ui.style.display='none';cv.style.display='block';let l=performance.now();
+ const loop=n=>{if(!G)return;const dt=Math.min(.033,(n-l)/1000);l=n;const nSteps=G.watching?(G.spd||1):1;for(let s=0;s<nSteps;s++){if(G.over)break;cam(dt);update(dt)}draw();raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
+
+/* ---------- 闯关模式（50关） ---------- */
+const mulb=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const CM={
+ __w1:{maxSpeed:75,accel:200,size:15,bSpeed:190,bDecay:12,ammo:3,minInt:.8,per3:3},
+ __w2:{maxSpeed:95,accel:260,size:14,bSpeed:230,bDecay:10,ammo:4,minInt:.5,per3:4},
+ __w3:{maxSpeed:115,accel:320,size:14,bSpeed:260,bDecay:8,ammo:5,minInt:.35,per3:5},
+ __w4:{maxSpeed:130,accel:380,size:13,bSpeed:300,bDecay:6,ammo:6,minInt:.28,per3:6,barrel:'double'},
+ __w5:{maxSpeed:145,accel:440,size:13,bSpeed:330,bDecay:4,ammo:8,minInt:.22,per3:7,barrel:'triple'},
+ __w6:{maxSpeed:170,accel:560,size:12,bSpeed:340,bDecay:4,ammo:6,minInt:.25,per3:6},
+ __w7:{maxSpeed:140,accel:420,size:13,bSpeed:360,bDecay:3,ammo:8,minInt:.22,per3:8,barrel:'spread'},
+ __w8:{maxSpeed:165,accel:520,size:12,bSpeed:380,bDecay:2,ammo:10,minInt:.18,per3:9,barrel:'triple'}
+};
+const UP=[
+ ['maxSpeed','最大速度',[80,95,110,130,155,185,215],[0,120,220,380,620,980,1500],[0,0,2,5,11,21,33]],
+ ['accel','启动速度（加速度）',[200,260,330,420,540,700,850],[0,100,190,340,560,880,1350],[0,0,2,5,10,19,31]],
+ ['size','坦克尺寸（越小越难被击中）',[16,15,14,13,12,11],[0,160,300,500,800,1250],[0,1,4,9,17,29]],
+ ['ammo','最大弹药量',[3,4,5,6,8,10,12],[0,140,260,440,720,1150,1750],[0,0,2,6,12,22,34]],
+ ['minInt','发炮间隔（秒，越小越快）',[.6,.5,.4,.3,.22,.16,.12],[0,120,240,420,680,1050,1600],[0,0,3,7,14,24,36]],
+ ['per3','每 3 秒最多发炮数',[3,4,5,6,8,10,12],[0,110,220,380,620,980,1500],[0,0,3,7,14,24,36]],
+ ['bSpeed','炮弹初速',[190,220,255,295,345,405,470],[0,110,200,350,580,920,1400],[0,0,2,6,12,22,34]],
+ ['bDecay','炮弹速度衰减（越小越好）',[14,11,8,5,3,1],[0,100,180,300,500,800],[0,1,4,9,16,28]],
+ ['barrel','炮管',['single','double','triple','spread'],[0,600,1300,2400],[0,6,17,30]],
+ ['aim','辅助虚线弹道（通关第 13 关后可在商店解锁）',[0,2,3,4,5,6],[0,450,800,1300,2000,3000],[0,13,18,24,31,39]],
+ ['path','自动寻路（通关第 20 关后可在商店解锁）',[0,1,2,3],[0,700,1300,2200],[0,20,28,37]],
+ ['mm','左下角小地图（通关第 25 关后可在商店解锁）',[0,1,2,3],[0,500,1000,1800],[0,25,33,41]],
+ ['aa','自动瞄准（通关第 32 关后可在商店解锁）',[0,1,2,3,4],[0,900,1600,2500,3800],[0,32,37,42,46]]
+];
+const LV=[
+ /* 1-5 训练营 */
+ {n:'训练营：入门操演',d:'实弹靶场测试，熟悉移动、掩体规避与直射炮击。',stars:1,size:1,type:'arena',md:2,mb:3,tr:{},seed:1011,en:[[1,'__w1',2]],
+  story:'第三次世界大战爆发，世界陷入战火。你作为【{F0}】的新晋车长来到前线训练营。\n第一课是实弹靶场演习：敌方模拟靶车就在掩体后方。稳住车体，不要暴露在直线射界内，找准角度击毁它！'},
+ {n:'训练营：战术提升',d:'迷宫双靶对抗，利用走廊遮蔽与墙面反弹包抄敌人。',stars:1,size:2,type:'maze',md:2,mb:4,tr:{},seed:1122,en:[[1,'__w1',2],[2,'__w1',2]],
+  story:'单兵测试只是开端。今天你的战车被投放到模拟城市迷宫，两台靶车正从不同通道包抄而来。\n教官在无线电中提醒：学会借助墙壁反弹打击拐角后的目标，往往能以最小代价拿下优势。'},
+ {n:'训练营：地形适应 I',d:'流沙减速、地雷密布，切忌盲目冲锋。',stars:2,size:2,type:'arena',md:3,mb:4,tr:{sand:1,mine:1},seed:1233,en:[[2,'__w2',2],[2,'__w2',2]],
+  story:'真正的战区绝非一马平川。这片适应性演习场模拟了恶劣地表——松软流沙会大幅降低你的履带速度，隐蔽地雷则会对一切靠近的战车无差别引爆。\n保持距离，利用地形把对手逼入雷阵！'},
+ {n:'训练营：地形适应 II',d:'脉冲电网与折跃门演习；多舱室完全连通且出生绝不重合。',stars:2,size:3,type:'rooms',md:2,mb:4,tr:{laser:1,portal:1},seed:1344,en:[[2,'__w2',2],[2,'__w2',2],[3,'__w2',2]],
+  story:'欢迎来到特种设施模拟区。多房间堡垒中遍布着周期性充能的高压脉冲电网与成对出现的空间折跃门。\n所有参演战车均投放在互不重合的安全舱室中。观察电网闪烁的预警线，巧用传送门奇袭侧翼！'},
+ {n:'训练营：协同大规模作战',d:'毕业合练！与两位友军并肩作战；友军最终全歼敌方同样过关。',stars:3,size:4,type:'maze',md:2,mb:4,tr:{tnt:1},seed:1455,en:[[3,'__w2',1],[3,'__w2',1],[2,'__w2',2],[2,'__w2',2],[3,'__w2',2],[3,'__w2',2]],
+  story:'训练营的毕业考核正式打响！【{F0}】为你配属了两名友军车长组成三人装甲小队，共同迎战四个编组的模拟敌军。\n战场上堆放着高爆炸药箱。注意配合走位、切勿误伤队友——即便你的战车不幸损毁，只要友军最终坚持击败所有敌人，任务同样算作成功！'},
+ /* 6-10 前往第一个敌方阵营 */
+ {n:'初入前线：边境哨所',d:'首次踏入 {F1} 防区，流沙地带的三车巡逻队阻断前路。',stars:2,size:3,type:'maze',md:3,mb:4,tr:{sand:1},seed:1566,en:[[2,'__w2',2],[3,'__w2',2],[3,'__w2',2]],
+  story:'离开训练营后，你奉命首次奔赴前线，直插【{F1}】的边境哨所。\n黄沙遮天蔽日，敌军的三辆巡逻战车已封锁主要干道。这是你保卫和平的第一场实战，务必一举突破防线！'},
+ {n:'突袭补给仓',d:'协同先遣友军突入敌军弹药库，引爆 TNT 连锁炸毁守军。',stars:3,size:3,type:'rooms',md:3,mb:5,tr:{tnt:2},seed:1677,en:[[3,'__w2',1],[3,'__w3',2],[3,'__w3',2],[4,'__w3',2]],
+  story:'侦察机传回情报：【{F1}】在前线后方设有一座大型弹药补给仓，室内堆满成排的 TNT 炸药。\n你与一名先遣友军受命潜入突袭。炮弹击中炸药将引发剧烈连锁爆炸——看准敌军走位，借敌军自己的弹药库送他们退场！'},
+ {n:'磁暴合金峡谷',d:'敌军启用弹力墙与脉冲电网，炮弹在墙体上高速分裂反弹。',stars:3,size:3,type:'arena',md:3,mb:5,tr:{laser:2,bounce:1},seed:1788,en:[[4,'__w3',1],[3,'__w3',2],[4,'__w3',2],[4,'__w3',2]],
+  story:'补给线被毁后，【{F1}】迅速启用了磁暴防御设施。高压电网交错封锁，部分掩体更被改造成高弹性合金壁垒——炮弹撞击弹力墙后会分裂成两发高速弹丸！\n稳住阵脚，与友军交叉火力突破这片险地。'},
+ {n:'折跃要塞',d:'{F1} 东区要塞，多组传送门与感应地雷交织出立体攻防。',stars:3,size:4,type:'maze',md:3,mb:5,tr:{portal:2,mine:1},seed:1899,en:[[4,'__w3',1],[3,'__w3',2],[4,'__w3',2],[4,'__w3',2],[4,'__w3',2]],
+  story:'【{F1}】东区要塞近在眼前。为了阻滞我军攻势，敌军在迷宫走廊中部署了多组空间折跃门与感应地雷。\n任何疏忽都可能让你迎面撞上从传送门钻出的敌军伏兵。和队友保持呼应，稳步清剿！'},
+ {n:'铁壁指挥官',d:'第一战区总决战！率领两名友军击溃 {F1} 主力双管重坦。',stars:4,size:4,type:'rooms',md:3,mb:6,tr:{tnt:1,laser:1,bounce:1},seed:2010,en:[[4,'__w3',1],[4,'__w3',1],[4,'__w3',2],[4,'__w3',2],[5,'__w3',2],[5,'__w4',2]],
+  story:'第一阶段战役总决战打响！【{F1}】驻守东区的“铁壁”王牌指挥官亲自驾车出战，其座驾搭载了极具压迫力的双管主炮！\n全军出击！率领两位友方战友击破敌阵核心，彻底解放第一战区！'},
+ /* 11-20 第二战线、第13关解锁辅助弹道、第20关解锁AI寻路 */
+ {n:'冻土先遣战',d:'{F2} 正式参战，冰雪流沙与电网封锁了北方隘口。',stars:3,size:4,type:'maze',md:3,mb:5,tr:{sand:1,laser:1},seed:2121,en:[[4,'__w3',1],[4,'__w3',3],[4,'__w3',3],[4,'__w3',3],[5,'__w3',3]]},
+ {n:'冰河雷阵',d:'大范围地雷区与折跃门并存，小心迂回包抄。',stars:3,size:4,type:'arena',md:3,mb:5,tr:{mine:2,portal:1},seed:2232,en:[[4,'__w3',1],[4,'__w3',3],[4,'__w3',3],[5,'__w3',3],[5,'__w4',3]]},
+ {n:'【特殊】抢夺弹道瞄准器',d:'三方混战！{F5}（第三方）首次现身；通关解锁商店「辅助弹道」。',stars:4,size:4,type:'rooms',md:3,mb:6,tr:{bounce:1,portal:1},seed:2343,en:[[5,'__w3',1],[4,'__w3',3],[5,'__w3',3],[4,'__w3',6],[5,'__w3',6]],
+  story:'紧急情报！【{F2}】秘密研发的“全息反弹弹道瞄准器”正在前线试验场移交，神秘的第三方势力【{F5}】也趁乱杀入试图抢夺！\n三方混战已不可避免。击败敌军与第三方武装，夺取这项核心火控技术——通关后商店将正式解锁「辅助虚线弹道」升级！'},
+ {n:'旧仇与新敌',d:'{F1} 残部与 {F2} 协同夹击，利用混战各个击破。',stars:3,size:4,type:'maze',md:3,mb:6,tr:{tnt:1,sand:1},seed:2454,en:[[4,'__w3',1],[5,'__w3',1],[4,'__w3',2],[5,'__w4',2],[4,'__w3',3],[5,'__w3',3]]},
+ {n:'矿井爆破带',d:'高密炸药带与地雷交织，一发流弹即可掀起连锁火海。',stars:4,size:4,type:'maze',md:4,mb:6,tr:{tnt:2,mine:2},seed:2565,en:[[5,'__w3',1],[4,'__w3',3],[5,'__w3',3],[5,'__w4',3],[5,'__w4',3]]},
+ {n:'霓虹折跃阵',d:'双组传送门与脉冲电网布满开阔竞技场。',stars:4,size:4,type:'arena',md:3,mb:6,tr:{portal:2,laser:2},seed:2676,en:[[5,'__w3',1],[5,'__w4',1],[4,'__w3',3],[5,'__w3',3],[5,'__w4',3],[5,'__w4',3]]},
+ {n:'双雄对峙',d:'{F2} 与先遣的 {F3} 侦察队遭遇，混乱战局中寻找胜机。',stars:4,size:4,type:'rooms',md:3,mb:6,tr:{laser:1,sand:2},seed:2787,en:[[5,'__w4',1],[5,'__w4',1],[5,'__w3',3],[5,'__w4',3],[5,'__w3',4],[5,'__w4',4]]},
+ {n:'弹力回廊',d:'高密度弹力墙让每次开火都化作漫天跳弹。',stars:4,size:4,type:'rooms',md:4,mb:7,tr:{bounce:2,tnt:1},seed:2898,en:[[5,'__w4',1],[5,'__w3',3],[5,'__w4',3],[5,'__w4',3],[6,'__w4',3]]},
+ {n:'边境黑市伏击',d:'{F2} 与第三方 {F5} 在废墟中爆发冲突，趁乱突围。',stars:4,size:5,type:'maze',md:3,mb:6,tr:{mine:2,tnt:1,portal:1},seed:3009,en:[[5,'__w4',1],[5,'__w4',1],[5,'__w4',3],[5,'__w4',3],[6,'__w4',3],[5,'__w4',6],[6,'__w4',6]]},
+ {n:'【特殊】夺取战术寻路核心',d:'数据枢纽争夺战！{F2} 与 {F5} 混战，通关解锁商店「AI 自动寻路」。',stars:4,size:5,type:'maze',md:3,mb:7,tr:{portal:2,laser:1,tnt:1},seed:3120,en:[[5,'__w4',1],[6,'__w4',1],[5,'__w4',3],[5,'__w4',3],[6,'__w4',3],[5,'__w4',6],[6,'__w4',6]],
+  story:'前线战报：【{F2}】的战区导航枢纽藏有完整的战术级自动寻路核心，第三方势力【{F5}】同样派遣精锐前来强夺！\n率领友军杀入枢纽、全歼两方敌对势力，把寻路核心带回总部——通关后商店将正式解锁「AI 自动寻路」系统！'},
+ /* 21-32 沙海/苍穹战线、第25关解锁小地图、第32关解锁自动瞄准 */
+ {n:'流沙海滩',d:'{F3} 主力登场！大面积流沙令所有重坦举步维艰。',stars:4,size:4,type:'arena',md:3,mb:6,tr:{sand:3},seed:3231,en:[[5,'__w4',1],[6,'__w4',1],[5,'__w3',4],[5,'__w4',4],[6,'__w4',4],[6,'__w4',4]]},
+ {n:'沙暴炸药库',d:'沙漠堡垒密室中藏满炸药箱，谨慎走位以防塌方。',stars:4,size:4,type:'rooms',md:3,mb:6,tr:{sand:2,tnt:2},seed:3342,en:[[5,'__w4',1],[6,'__w4',1],[5,'__w4',4],[6,'__w4',4],[6,'__w4',4],[6,'__w5',4]]},
+ {n:'沙漠双雄',d:'{F3} 与 {F1} 残部各自为战，利用地形诱敌相残。',stars:4,size:5,type:'maze',md:4,mb:7,tr:{sand:2,mine:2},seed:3453,en:[[6,'__w4',1],[6,'__w4',1],[5,'__w4',4],[6,'__w4',4],[6,'__w5',4],[5,'__w4',2],[6,'__w4',2]]},
+ {n:'折跃绿洲',d:'三组空间折跃门纵横交错，沙漠游击战全面升级。',stars:4,size:5,type:'arena',md:3,mb:7,tr:{portal:3,sand:1},seed:3564,en:[[6,'__w4',1],[6,'__w4',1],[5,'__w4',4],[6,'__w4',4],[6,'__w6',4],[5,'__w4',6],[6,'__w4',6]]},
+ {n:'【特殊】卫星雷达站',d:'夺回高空雷达站！通关解锁商店「左下角小地图」。',stars:4,size:5,type:'maze',md:4,mb:7,tr:{laser:2,portal:2},seed:3675,en:[[6,'__w4',1],[6,'__w4',1],[5,'__w4',4],[6,'__w4',4],[6,'__w5',4],[6,'__w4',6],[6,'__w6',6]],
+  story:'在大地图作战中失去全局视野一直是巨大隐患。前方【{F3}】占领的卫星雷达站正受到【{F5}】袭扰。\n击败所有敌对势力夺回雷达核心，通关后商店将正式解锁「左下角小地图」科技！'},
+ {n:'苍穹第一防线',d:'第四大敌方阵营 {F4} 现身！高弹力壁垒与电网严阵以待。',stars:4,size:4,type:'rooms',md:4,mb:8,tr:{bounce:2,laser:2},seed:3786,en:[[6,'__w4',1],[6,'__w5',1],[6,'__w4',5],[6,'__w4',5],[6,'__w5',5],[6,'__w6',5]]},
+ {n:'雷霆风暴',d:'高密度地雷与脉冲电网覆盖废墟，步步惊心。',stars:4,size:5,type:'arena',md:4,mb:7,tr:{mine:3,laser:2},seed:3897,en:[[6,'__w4',1],[6,'__w5',1],[6,'__w4',5],[6,'__w4',5],[6,'__w5',5],[7,'__w4',5]]},
+ {n:'连锁爆破艺术',d:'高密度 TNT 与弹力墙共振，任何角落都不再绝对安全。',stars:4,size:5,type:'maze',md:4,mb:8,tr:{tnt:3,bounce:1},seed:4008,en:[[6,'__w4',1],[6,'__w5',1],[6,'__w4',5],[6,'__w5',5],[6,'__w4',3],[7,'__w4',3]]},
+ {n:'空间折叠迷宫',d:'大型迷宫中的三组传送门，切忌在出口附近逗留。',stars:4,size:5,type:'maze',md:4,mb:8,tr:{portal:3,mine:1},seed:4119,en:[[6,'__w5',1],[7,'__w4',1],[6,'__w4',5],[6,'__w5',5],[6,'__w6',5],[7,'__w5',5]]},
+ {n:'四大阵营会战',d:'{F1}、{F2}、{F3}、{F4} 四大敌方阵营与第三方同场大混战！',stars:5,size:5,type:'rooms',md:3,mb:8,tr:{tnt:2,portal:2},seed:4230,en:[[6,'__w4',1],[7,'__w5',1],[6,'__w4',2],[6,'__w4',3],[6,'__w4',4],[6,'__w5',5],[6,'__w6',6]]},
+ {n:'幽影猎杀网',d:'流沙、电网、弹力墙三重封锁下的夜间突袭。',stars:4,size:5,type:'arena',md:4,mb:8,tr:{sand:2,laser:2,bounce:1},seed:4341,en:[[6,'__w5',1],[7,'__w5',1],[6,'__w4',5],[7,'__w5',5],[6,'__w6',6],[7,'__w4',6]]},
+ {n:'【特殊】火控计算中心',d:'攻占超级火控中枢！通关解锁商店「AI 自动瞄准」。',stars:5,size:5,type:'rooms',md:4,mb:8,tr:{bounce:2,portal:2,laser:1},seed:4452,en:[[7,'__w5',1],[7,'__w5',1],[6,'__w4',5],[6,'__w5',5],[7,'__w5',5],[6,'__w6',6],[7,'__w6',6]],
+  story:'技术军备竞赛的关键一役！【{F4}】依托弹道计算中心构建了高精度防线，【{F5}】也在附近虎视眈眈。\n摧毁所有守军夺取火控核心——通关后商店将正式解锁终极辅助科技「AI 自动瞄准」！'},
+ /* 33-40 创意高阶关卡 */
+ {n:'极速拦截潮',d:'敌方派出高速轻型拦截集群，靠高机动抢占先机。',stars:4,size:5,type:'arena',md:3,mb:7,tr:{sand:1,portal:2},seed:4563,en:[[7,'__w6',1],[7,'__w5',1],[6,'__w6',5],[6,'__w6',5],[7,'__w6',5],[7,'__w6',4]]},
+ {n:'弹幕折射矩阵',d:'高反弹次数与高密弹力墙，每一炮都化为漫天弹幕。',stars:5,size:4,type:'rooms',md:4,mb:12,tr:{bounce:3},seed:4674,en:[[7,'__w5',1],[7,'__w5',1],[6,'__w4',5],[7,'__w4',5],[6,'__w5',2],[7,'__w5',3]]},
+ {n:'钢铁洪流',d:'大规模 4v6 阵营对攻，正面火力压制与协同推进。',stars:5,size:6,type:'arena',md:3,mb:8,tr:{tnt:2,sand:1},seed:4785,en:[[7,'__w4',1],[7,'__w5',1],[8,'__w5',1],[6,'__w4',2],[6,'__w5',2],[7,'__w4',3],[7,'__w5',3],[6,'__w4',4],[7,'__w5',4]]},
+ {n:'绝命雷域',d:'高密地雷、炸药带与折跃门交错，寸步皆杀机。',stars:5,size:5,type:'maze',md:4,mb:8,tr:{mine:3,tnt:2,portal:2},seed:4896,en:[[7,'__w5',1],[8,'__w5',1],[6,'__w5',4],[7,'__w5',4],[7,'__w6',6],[7,'__w7',6]]},
+ {n:'镜像迷城',d:'超大型复杂迷宫，三组折跃门连接多方势力。',stars:5,size:6,type:'maze',md:5,mb:9,tr:{portal:3,laser:2,bounce:1},seed:5007,en:[[7,'__w5',1],[8,'__w5',1],[7,'__w5',3],[7,'__w6',3],[7,'__w5',5],[8,'__w6',6]]},
+ {n:'脉冲炼狱',d:'高密度脉冲电网配合减速流沙，考验精准节奏把控。',stars:5,size:5,type:'rooms',md:4,mb:8,tr:{laser:3,sand:2,mine:1},seed:5118,en:[[7,'__w5',1],[8,'__w5',1],[7,'__w5',4],[7,'__w5',5],[8,'__w4',5],[7,'__w6',6]]},
+ {n:'北方联合反扑',d:'{F1} 与 {F2} 集结重兵反扑，与两名友军背水一战。',stars:5,size:5,type:'maze',md:4,mb:9,tr:{tnt:2,bounce:2},seed:5229,en:[[7,'__w5',1],[8,'__w5',1],[7,'__w5',2],[7,'__w7',2],[7,'__w5',3],[8,'__w5',3]]},
+ {n:'沙海苍穹之盟',d:'{F3}、{F4} 与 {F5} 三线交火，乱局中直取敌酋。',stars:5,size:6,type:'rooms',md:4,mb:9,tr:{sand:2,portal:2,laser:2},seed:5340,en:[[7,'__w5',1],[8,'__w7',1],[7,'__w5',4],[8,'__w5',4],[7,'__w5',5],[8,'__w7',5],[7,'__w6',6]]},
+ /* 41-50 终局之战 */
+ {n:'前夜突围',d:'4v6 大规模夜袭，突破三大敌方阵营的联合封锁线。',stars:5,size:6,type:'arena',md:4,mb:9,tr:{mine:2,laser:2,tnt:1},seed:5451,en:[[7,'__w5',1],[8,'__w5',1],[8,'__w7',1],[7,'__w5',2],[7,'__w6',3],[7,'__w5',4],[8,'__w5',4],[7,'__w7',5],[8,'__w6',5]]},
+ {n:'散弹风暴区',d:'{F4} 散弹重坦群配高密弹力墙，弹雨倾泻而下。',stars:5,size:5,type:'rooms',md:4,mb:10,tr:{bounce:3,portal:1},seed:5562,en:[[8,'__w5',1],[8,'__w7',1],[7,'__w7',5],[7,'__w7',5],[8,'__w5',5],[8,'__w6',5]]},
+ {n:'荒漠终章',d:'彻底肃清 {F3} 首都防线，沙暴、地雷与炸药齐发。',stars:5,size:6,type:'maze',md:4,mb:9,tr:{sand:3,mine:2,tnt:2},seed:5673,en:[[8,'__w5',1],[9,'__w5',1],[7,'__w5',4],[8,'__w5',4],[8,'__w7',4],[9,'__w5',4]]},
+ {n:'冰原崩解',d:'直捣 {F2} 冻土核心，折跃门与脉冲电网封锁退路。',stars:5,size:6,type:'rooms',md:4,mb:9,tr:{laser:3,portal:3,sand:1},seed:5784,en:[[8,'__w5',1],[9,'__w7',1],[7,'__w5',3],[8,'__w5',3],[8,'__w6',3],[9,'__w5',3]]},
+ {n:'铁幕瓦解',d:'攻克 {F1} 最终堡垒，彻底终结老牌帝国的战争机器。',stars:5,size:6,type:'maze',md:5,mb:10,tr:{tnt:3,bounce:2,laser:2},seed:5895,en:[[8,'__w5',1],[9,'__w7',1],[7,'__w5',2],[8,'__w5',2],[8,'__w7',2],[9,'__w8',2]]},
+ {n:'苍穹坠落',d:'突破 {F4} 空中走廊，迎战高机动与重装散弹混合编队。',stars:5,size:6,type:'arena',md:4,mb:10,tr:{bounce:2,portal:3,mine:2},seed:6006,en:[[8,'__w7',1],[9,'__w8',1],[8,'__w6',5],[8,'__w7',5],[9,'__w5',5],[9,'__w6',5]]},
+ {n:'幽影清算',d:'第三方 {F5} 王牌佣兵倾巢而出，最狡猾的伏击战。',stars:5,size:5,type:'maze',md:5,mb:10,tr:{portal:3,mine:2,bounce:2},seed:6117,en:[[8,'__w5',1],[9,'__w8',1],[8,'__w6',6],[8,'__w7',6],[9,'__w5',6],[9,'__w8',6]]},
+ {n:'四国联军反攻',d:'{F1}、{F2}、{F3}、{F4} 集结最后精锐联军反扑！',stars:5,size:6,type:'rooms',md:4,mb:10,tr:{tnt:2,laser:2,portal:2},seed:6228,en:[[8,'__w5',1],[9,'__w7',1],[9,'__w8',1],[8,'__w5',2],[8,'__w7',3],[9,'__w5',4],[9,'__w8',5],[8,'__w6',6]]},
+ {n:'终极全地形要塞',d:'六大特殊地形齐聚终极迷宫，唯有全能指挥官才能生还。',stars:5,size:6,type:'maze',md:5,mb:11,tr:{sand:1,mine:2,laser:2,portal:2,tnt:2,bounce:2},seed:6339,en:[[8,'__w5',1],[9,'__w8',1],[9,'__w7',1],[8,'__w5',3],[9,'__w5',4],[9,'__w7',5],[9,'__w8',6]]},
+ {n:'和平黎明 · 终局之战',d:'三战最终决战！率领精锐友军团击败四大敌方首领与第三方势力，迎来世界和平！',stars:5,size:6,type:'rooms',md:4,mb:12,tr:{sand:1,mine:1,laser:2,portal:2,tnt:2,bounce:2},seed:6450,en:[[8,'__w5',1],[9,'__w7',1],[9,'__w8',1],[8,'__w5',2],[8,'__w7',3],[9,'__w5',4],[10,'__w8',5],[8,'__w6',6]],
+  story:'公元 2042 年，第三次世界大战迎来了决定命运的最后一战！\n【{F1}】、【{F2}】、【{F3}】、【{F4}】的最后王牌与【{F5}】均汇聚于终极战区。你率领【{F0}】最精锐的装甲战友并肩冲锋。\n击败所有敌方势力，让战火熄灭，让和平与正义重归人间！'}
+];
+
+let SV=LS.g('tt_sv',[null,null,null]),cur=LS.g('tt_cur',-1),CG=null,QB=null,dq=-1;
+const persist=()=>{LS.s('tt_sv',SV);LS.s('tt_cur',cur)},cpMax=k=>UP.find(u=>u[0]===k)[2][SV[cur].up[k]|0],DISC=['barrel','aim','mm','path','aa'],
+ cpV=k=>{const u=UP.find(x=>x[0]===k),s=SV[cur],mx=cpMax(k),v=s.set&&s.set[k];if(v==null)return mx;if(DISC.includes(k))return u[2].slice(0,(s.up[k]|0)+1).includes(v)?v:mx;const a=u[2][0];return cl(v,Math.min(a,mx),Math.max(a,mx))};
+function cpModel(){const g=cpV;return{...DEF,name:'玩家',maxSpeed:g('maxSpeed'),accel:g('accel'),size:g('size'),ammo:g('ammo'),minInt:g('minInt'),per3:g('per3'),bSpeed:g('bSpeed'),bDecay:g('bDecay'),barrel:g('barrel'),refill:true}}
+function cpAs(){const s=SV[cur];return s.am==='move'&&cpV('path')>0?'move':s.am==='aim'&&cpV('aa')>0?'aim':'0'}
+function vt(k,v){return k==='barrel'?BR[v]:k==='aim'?(v?v+' 次反弹':'未解锁'):k==='mm'?['未解锁','仅显示自己','显示敌方方位','放大地图'][v]:k==='path'?['未解锁','自动前往','前往 + 躲弹','前往 + 强力躲弹'][v]:k==='aa'?['未解锁','仅直射','1 次反弹','3 次反弹','5 次反弹'][v]:v}
+function launchLv(i){const L=LV[i];QB=QB||Q;CG={lv:i};Q={n:L.en.length,ais:L.en.map(e=>({lv:e[0],m:e[1],team:e[2]||2})),pm:'__cp',size:L.size,md:L.md,type:L.type,mb:L.mb,mode:'player',teams:6,playerTeam:0,tr:L.tr,seed:L.seed};start()}
+function playLv(i,skip){const L=LV[i];if(!skip&&L.story)return showStory(i,1);launchLv(i)}
+function showStory(i,canStart){const L=LV[i];showOverlay(`<h2>第 ${i+1} 关 · ${esc(L.n)}</h2><div class="story">${esc(fmtStory(L.story))}</div>${canStart?`<button onclick="launchLv(${i})">进入战场</button>`:''}<button onclick="hideOverlay()">关闭</button>`)}
+function showCpResult(){const g=G,P=g.ts[0],L=LV[CG.lv],s=SV[cur],en=g.ts.some(t=>t.alive&&t.team!==P.team),win=!en&&g.ts.some(t=>t.alive&&t.team===P.team),sec=g.t,mul=[1,1.1,1.25,1.45,1.7][L.stars-1],
+ score=Math.round((100+100*P.kills+(win?200+Math.max(0,180-sec):0))*mul),first=win&&s.cleared<=CG.lv,coins=win?Math.round(score*(.35+.15*L.stars)*(first?1:.5)):Math.round(score*.1);
+ s.coins+=coins;if(win){s.cleared=Math.max(s.cleared,CG.lv+1);s.best[CG.lv]=Math.max(s.best[CG.lv]||0,score)}persist();
+ const unl=first&&{12:'辅助虚线弹道',19:'AI 自动寻路',24:'左下角小地图',31:'AI 自动瞄准'}[CG.lv];
+ showOverlay(`<h2>${win?(P.alive?'闯关成功':'友军胜利 · 闯关成功'):'闯关失败'}</h2>${unl?`<p style="color:#1e6fe0"><b>科技突破：商店已解锁【${unl}】升级！</b></p>`:''}${win&&CG.lv===49?'<p style="color:#2a9d3a"><b>和平与正义已降临世界！恭喜通关全部 50 关！</b></p>':''}<p>击杀 ${P.kills}　用时 ${sec.toFixed(0)} 秒　得分 <b>${score}</b></p><p>获得金币 <b>+${coins}</b>${win?(first?'（首次通关）':'（重复通关 ×0.5）'):'（失败安慰奖）'}　现有 ${s.coins}</p><button onclick="launchLv(${CG.lv})">再来一次</button>${win&&LV[CG.lv+1]?`<button onclick="playLv(${CG.lv+1})">下一关</button>`:''}<button onclick="go('shop')">去商店</button><button onclick="go('hub')">返回关卡</button>`)}
+function renderSlots(){ui.innerHTML=`<h2>选择存档</h2>${SV.map((s,i)=>s?`<div class=card><b>${esc(s.name)}</b>　金币 ${s.coins}　已通关 ${s.cleared}/${LV.length}<br><button onclick="pickSv(${i})">${i===cur?'继续':'进入'}</button><button onclick="dq=dq===${i}?(delSv(${i}),-1):${i};renderSlots()">${dq===i?'再点一次确认删除':'删除'}</button></div>`:`<div class=card>空存档 ${i+1}<br><input type=text id=sn${i} value="存档${i+1}" maxlength=12><button onclick="newSv(${i})">新建</button></div>`).join('')}<button onclick="go('menu')">返回</button>`}
+function pickSv(i){cur=i;persist();go('hub')}
+function newSv(i){SV[i]={name:$('#sn'+i).value.trim()||'存档'+(i+1),coins:0,cleared:0,best:{},up:{},set:{},am:'0',fac:[...DEF_FAC]};pickSv(i)}
+function delSv(i){SV[i]=null;if(cur===i)cur=-1;persist()}
+function renderHub(){const s=SV[cur],ao=[['0','关闭']];if(s.up.path>0)ao.push(['move','自动寻路']);if(s.up.aa>0)ao.push(['aim','自动瞄准']);if(!ao.some(a=>a[0]===s.am))s.am='0';
+ const oldCG=CG;CG={lv:0};const lore=fmtStory(WORLD_LORE);const fList=[0,1,2,3,4,5].map(i=>facName(i+1));CG=oldCG;
+ ui.innerHTML=`<h2>闯关 · ${esc(s.name)}</h2><p>金币 <b>${s.coins}</b>　已通关 ${s.cleared}/${LV.length}</p><div class=row><button onclick="go('shop')">商店</button><button onclick="go('tank')">坦克</button><button onclick="go('factions')">阵营命名</button><button onclick="go('slots')">切换存档</button><button onclick="go('menu')">主菜单</button></div><div class=card><b>世界观背景</b><div class=story>${esc(lore)}</div><small>己方：<b>${esc(fList[0])}</b> ｜ 敌方：${fList.slice(1,5).map(esc).join('、')} ｜ 第三方：${esc(fList[5])}</small></div>${ao.length>1?`<div class=card>鼠标辅助：<select onchange="SV[cur].am=this.value;persist()">${o_(ao,s.am)}</select></div>`:''}${LV.map((L,i)=>{const lk=i>s.cleared,allies=L.en.filter(e=>(e[2]||2)===1).length,enemies=L.en.length-allies,tCnt=new Set(L.en.map(e=>e[2]||2).filter(t=>t!==1)).size;
+  CG={lv:0};const desc=fmtStory(L.d);CG=oldCG;
+  return`<div class=card><b>第 ${i+1} 关 · ${esc(L.n)}</b>　${'★'.repeat(L.stars)}${'☆'.repeat(5-L.stars)}<br><small>${esc(desc)}</small><br><small>编制：我方 ${1+allies} 辆${allies?`（含${allies}友军）`:''} vs 敌方 ${enemies} 辆（${tCnt}个敌对阵营）　最高分：${s.best[i]||'—'}${i<s.cleared?'　已通关':''}</small><br><button ${lk?'disabled':''} onclick="playLv(${i})">${lk?'未解锁':'开始'}</button>${L.story?`<button onclick="showStory(${i},${lk?0:1})">阅读剧情</button>`:''}</div>`}).join('')}`}
+function renderFactions(){const isSv=!!(SV[cur]&&QB==null&&cur>=0&&lastView==='hub');
+ const arr=isSv?(SV[cur].fac=SV[cur].fac||[...DEF_FAC]):S.fac;
+ const labels=['己方阵营（玩家与友军）','敌方阵营 1','敌方阵营 2','敌方阵营 3','敌方阵营 4','第三方势力（独立武装）'];
+ ui.innerHTML=`<h2>自定义阵营名称</h2><div class=card><p>为第三次世界大战的各参战阵营自定义名称，将自动应用到关卡剧情、战车标签与战报中。</p>${labels.map((lb,i)=>`<label>${lb}：<input type=text id=fn_${i} value="${esc(arr[i]||DEF_FAC[i])}" maxlength=14></label>`).join('')}<button onclick="saveFactions(${isSv})">保存</button><button onclick="resetFactions(${isSv})">恢复默认</button></div><button onclick="go('${isSv?'hub':'setup'}')">返回</button>`}
+function saveFactions(isSv){const next=[0,1,2,3,4,5].map(i=>($('#fn_'+i).value.trim()||DEF_FAC[i]));if(isSv){SV[cur].fac=next;persist();go('hub')}else{S.fac=next;sv();go('setup')}}
+function resetFactions(isSv){if(isSv){SV[cur].fac=[...DEF_FAC];persist()}else{S.fac=[...DEF_FAC];sv()}renderFactions()}
+function renderShop(){const s=SV[cur];ui.innerHTML=`<h2>商店</h2><p>金币：<b>${s.coins}</b>　已通关 ${s.cleared}/${LV.length} 关</p>${UP.map(([k,l,vals,cost,need],i)=>{const t=s.up[k]|0,nx=t+1<vals.length,lock=nx&&need[t+1]>s.cleared,poor=nx&&cost[t+1]>s.coins;return`<div class=card><b>${l}</b>　第 ${t+1}/${vals.length} 档<br>当前：${vt(k,vals[t])}${nx?`<br>下一档：${vt(k,vals[t+1])}　价格 <b>${cost[t+1]}</b>${need[t+1]?`　需通关第 ${need[t+1]} 关`:''}<br><button ${lock||poor?'disabled':''} onclick="buy(${i})">${lock?'尚未解锁':poor?'金币不足':'升级'}</button>`:'<br>已满级'}</div>`}).join('')}<button onclick="go('hub')">返回</button>`}
+function buy(i){const s=SV[cur],[k,,vals,cost,need]=UP[i],t=s.up[k]|0;if(t+1>=vals.length||need[t+1]>s.cleared||cost[t+1]>s.coins)return;s.coins-=cost[t+1];s.up[k]=t+1;if(s.set)delete s.set[k];persist();renderShop()}
+
+const STEP={maxSpeed:5,accel:10,size:1,ammo:1,minInt:.05,per3:1,bSpeed:10,bDecay:1};
+function setP(k,v){const s=SV[cur];(s.set=s.set||{})[k]=v;persist()}
+function allyInLine(t,a){const dx=Math.cos(a),dy=Math.sin(a);for(const o of G.ts)if(o!==t&&o.alive&&o.team===t.team){const px=o.x-t.x,py=o.y-t.y,d=px*dx+py*dy;if(d>0&&d<1000&&Math.abs(px*dy-py*dx)<o.m.size*.8)return 1}return 0}
+function renderTank(){const s=SV[cur];ui.innerHTML=`<h2>坦克 · ${esc(s.name)}</h2><p>只能调节商店里已解锁的参数，且不能超过当前最大值；调低可以给自己增加挑战。</p>${UP.map(([k,l,vals],i)=>{const t=s.up[k]|0,v=cpV(k);
+ if(STEP[k]){const a=vals[0],b=vals[t],lo=Math.min(a,b),hi=Math.max(a,b);return`<div class=card><label>${l}：<b id=tv_${k}>${v}</b>　（范围 ${lo} ～ ${hi}）<input type=range min=${lo} max=${hi} step=${STEP[k]} value=${v} ${lo===hi?'disabled':''} oninput="setP('${k}',+this.value);$('#tv_${k}').textContent=this.value"></label></div>`}
+ return`<div class=card><label>${l}：<select onchange="setP('${k}',UP[${i}][2][+this.value])">${vals.slice(0,t+1).map((x,j)=>`<option value=${j}${x===v?' selected':''}>${vt(k,x)}</option>`).join('')}</select></label></div>`}).join('')}<button onclick="SV[cur].set={};persist();renderTank()">全部恢复为最大</button><button onclick="go('hub')">返回</button>`}
+
+/* ---------- 界面 ---------- */
+let lastView='menu';
+function go(n){hideOverlay();if(G){cancelAnimationFrame(raf);G=null;cv.style.display='none'}ui.style.display='';const cpn=['slots','hub','shop','tank','factions'].includes(n);if(!cpn&&QB){Q=QB;QB=null}if(!cpn)CG=null;if((n==='hub'||n==='shop'||n==='tank')&&!SV[cur])n='slots';
+ const prev=lastView;if(n!=='factions')lastView=n;else if(prev==='setup')lastView='setup';else lastView='hub';
+ ({menu:renderMenu,setup:renderSetup,models:renderModels,set:renderSettings,slots:renderSlots,hub:renderHub,shop:renderShop,tank:renderTank,factions:renderFactions})[n]()}
+function renderMenu(){const ao=[['0','关闭']];if(S.aM)ao.push(['move','点按移动 · 自动躲弹']);if(S.aA)ao.push(['aim','点按瞄准 · 自动开火']);if(!ao.some(a=>a[0]===S.am))S.am='0';
+ ui.innerHTML=`<h1>坦克动荡</h1><button class=big onclick="go('setup')">自定义模式</button><button class=big onclick="go('slots')">闯关模式（50 关 · 剧情 · 商店 · 存档）</button><button class=big onclick="go('models')">坦克模型</button><button class=big onclick="go('set')">设置</button>${ao.length>1?`<div class=card>鼠标辅助模式：<select onchange="S.am=this.value;sv()">${o_(ao,S.am)}</select></div>`:''}<p style="opacity:.7">WASD 或方向键移动，空格开火，技能键在设置中修改，Esc 返回菜单。</p>`}
+function setN(n){Q.n=cl(n,1,15);while(Q.ais.length<Q.n)Q.ais.push({lv:3,m:'标准',team:(Q.ais.length%Math.max(1,Q.teams-1))+2});Q.ais.length=Q.n;renderSetup()}
+function renderSetup(){ui.innerHTML=`<h2>自定义模式</h2><div class=card><b>对局模式</b><label><select onchange="Q.mode=this.value;renderSetup()">${o_([['player','玩家参战'],['spectator','看海模式（全 AI 对战）']],Q.mode)}</select></label><b>AI 数量（最多 15）</b><select onchange="setN(+this.value)">${o_(Array.from({length:15},(_,i)=>[i+1,(i+1)+' 个']),Q.n)}</select><label>阵营数量：<select onchange="Q.teams=+this.value;Q.ais.forEach((a,i)=>a.team=(i%Q.teams)+1);renderSetup()">${o_([2,3,4,5,6,7,8].map(n=>[n,n+' 个阵营']),Q.teams)}</select></label>${Q.mode==='player'?`<label>玩家阵营：<select onchange="Q.playerTeam=+this.value">${o_(Array.from({length:Q.teams},(_,i)=>[i,facName(i+1)]),Q.playerTeam)}</select></label>`:''}<button onclick="go('factions')">自定义阵营名字</button></div><div class=card><b>AI 配置（可手动分配阵营）</b>${Q.ais.map((a,i)=>`<div class=row><span style="color:${COL[(i+1)%COL.length]}">■ AI ${i+1}</span><select onchange="Q.ais[${i}].lv=+this.value">${o_([...[1,2,3,4,5].map(n=>[n,'难度 '+n]),[6,'Gemini（超神）'],[7,'DeepSeek（最强）'],[8,'Claude（闪避大师）'],[9,'Claude Plus（攻守兼备）'],[10,'Claude Max（宏观与地形）']],a.lv)}</select><select onchange="Q.ais[${i}].m=this.value">${mo_(a.m)}</select><select title="阵营" onchange="Q.ais[${i}].team=+this.value">${o_(Array.from({length:Q.teams},(_,j)=>[j+1,facName(j+1)]),a.team||((i%Q.teams)+1))}</select></div>`).join('')}</div><div class=card><b>地图与规则</b><label>大小：<select onchange="Q.size=+this.value">${o_(MS.map((m,i)=>[i,`${m[2]}（${m[0]}×${m[1]} 格）`]),Q.size)}</select></label><label>地图难度：<select onchange="Q.md=+this.value">${o_([1,2,3,4,5].map(n=>[n,'难度 '+n]),Q.md)}</select></label><label>类型：<select onchange="Q.type=this.value">${o_(Object.entries(TY),Q.type)}</select></label><label>子弹最大反弹次数：<b id=mbv>${Q.mb}</b><input type=range min=0 max=15 value=${Q.mb} oninput="Q.mb=+this.value;$('#mbv').textContent=this.value"></label><label>我的坦克：<select onchange="Q.pm=this.value">${mo_(Q.pm)}</select></label></div><div class=card><b>特殊地形</b>${TN.map(([k,l])=>`<label>${l}：<select onchange="Q.tr.${k}=+this.value">${o_(DN.map((d,i)=>[i,d]),Q.tr[k]||0)}</select></label>`).join('')}</div><button onclick="start()">开始</button><button onclick="go('menu')">返回</button>`}
+function renderModels(){const mg=mmsg;mmsg='';ui.innerHTML=`<h2>坦克模型（${models.length}/10）</h2>${mg?`<p style="color:#d33">${mg}</p>`:''}<div class=card>${models.map((m,i)=>`<div class=row><b>${esc(m.name)}</b>（${BR[m.barrel]}）<button onclick="ed={...models[${i}]};renderModels()">修改</button><button onclick="models.splice(${i},1);LS.s('tt_m',models);renderModels()">删除</button></div>`).join('')||'还没有保存的模型。'}</div>
+<div class=card><label>名称：<input type=text id=mn value="${esc(ed.name)}" maxlength=16></label>${PM.map(([k,l,a,b,s])=>`<label>${l}：<b id=v_${k}>${ed[k]}</b><input type=range min=${a} max=${b} step=${s} value=${ed[k]} oninput="ed.${k}=+this.value;$('#v_${k}').textContent=this.value"></label>`).join('')}
+<label>炮管：<select onchange="ed.barrel=this.value">${o_(Object.entries(BR),ed.barrel)}</select></label>
+<label><input type=checkbox ${ed.refill?'checked':''} onchange="ed.refill=this.checked"> 炮弹消失后补充弹药（取消则用完即止）</label>
+<button onclick="saveM()">保存</button><button onclick="ed={...DEF,name:'我的坦克'};renderModels()">新建</button></div><button onclick="go('menu')">返回</button>`}
+function saveM(){let n=$('#mn').value.trim()||'未命名';if(n==='标准')n='标准2';ed.name=n;const i=models.findIndex(m=>m.name===n);if(i>=0)models[i]={...ed};else if(models.length>=10){mmsg='已存满 10 个，请先删除一个再保存';return renderModels()}else models.push({...ed});LS.s('tt_m',models);renderModels()}
+function renderSettings(){const rg=(k,l,a,b,s)=>`<label>${l}：<b id=s_${k}>${S[k]}</b><input type=range min=${a} max=${b} step=${s} value=${S[k]} oninput="S.${k}=+this.value;$('#s_${k}').textContent=this.value;sv()"></label>`,ck=(k,l)=>`<label><input type=checkbox ${S[k]?'checked':''} onchange="S.${k}=this.checked;sv()"> ${l}</label>`;
+ ui.innerHTML=`<h2>设置</h2><div class=card>${rg('turn','按键灵敏度（转向速度，弧度/秒）',1,6,.2)}<label>视野大小：<select onchange="S.view=+this.value;sv()">${o_([[6,'6 格宽（很小）'],[8,'8 格宽'],[10,'10 格宽'],[14,'14 格宽'],[20,'20 格宽'],[0,'全图']],S.view)}</select></label><label>视野中心：<select onchange="S.cm=this.value;sv()">${o_([['follow','随玩家实时移动'],['jump','每隔数秒以玩家为中心切换']],S.cm)}</select></label>${rg('vs','切换间隔（秒，仅定时切换模式有效）',1,15,1)}${ck('mm','视野小于地图时显示小地图（标出敌方方位）')}${rg('ab','瞄准辅助线反弹次数',0,10,1)}</div>
+<div class=card><b>鼠标辅助功能</b>${ck('aM','按住鼠标：自动前往并尽量躲避子弹')}${ck('aA','按住鼠标：自动转向并开火（无可达弹道则不转向）')}<small>开启后在主界面选择当前使用哪一种，两者不会同时生效。</small></div>
+<div class=card><b>技能释放键</b><div class=row>${S.keys.map((k,i)=>`<button onclick="rb=${i};renderSettings()">${i+1} 号槽：${rb===i?'请按键…':kn(k)}</button>`).join('')}</div></div><button onclick="go('menu')">返回</button>`}
+addEventListener('keydown',e=>{if(rb!==null){S.keys[rb]=e.code;rb=null;sv();renderSettings();e.preventDefault();return}if(!G)return;K[e.code]=1;if(/Arrow|Space/.test(e.code))e.preventDefault();
+ if(e.code==='Escape')return go(CG?'hub':'menu');if(e.code==='KeyV'&&G.ts[0]&&!G.ts[0].alive&&!G.over)return beginSpectating();if(e.code==='KeyT'&&G.watching&&!G.over){G.spd=G.spd===1?2:G.spd===2?4:1;return}
+ const i=S.keys.indexOf(e.code);if(i>=0&&G.ts[0].alive)useSk(G.ts[0],i);if(e.code==='Enter'&&G.over)start()});
+addEventListener('keyup',e=>delete K[e.code]);addEventListener('mouseup',()=>mouse.down=0);addEventListener('resize',()=>{cv.width=innerWidth;cv.height=innerHeight});
+cv.onmousedown=e=>{mouse.down=1;mouse.x=e.offsetX;mouse.y=e.offsetY;if(G){const p=G.ts[0];p.bs=null;p.nb=0;p.nm=0}};cv.onmousemove=e=>{mouse.x=e.offsetX;mouse.y=e.offsetY};cv.oncontextmenu=e=>e.preventDefault();
+renderMenu();
+</script></body></html>
